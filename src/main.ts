@@ -2,11 +2,15 @@ import './experience/style.css';
 import { createSensorExperiment, createSimulation, loadModelAssets, sensorBudgets } from './model/index.js';
 import type { Frame, Method, ScenarioId, SensorBudget, Simulation, Strategy } from './model/index.js';
 import { createAmbience } from './experience/ambience.js';
-import { copy, layerInfo, layerValues, methods, modes, scenarioNames, season, shortDate, showDate, species, strategies, value } from './experience/copy.js';
+import { copy, layerInfo, layerValues, methods, modes, scenarioNames, season, showDate, species, strategies, value } from './experience/copy.js';
 import type { Layer, Mode } from './experience/copy.js';
 import { bloomCaption, createLandscape } from './experience/landscape.js';
 import { layout } from './experience/layout.js';
-import { legendStyle, makeRelief, mapView, printMap, trend } from './experience/terrain.js';
+import { heat, legendStops, legendStyle, makeRelief, mapView, measures, printMap } from './experience/terrain.js';
+import type { Relief } from './experience/terrain.js';
+import { benchmarkLegend, drawBenchmark, historyChart } from './experience/charts.js';
+import type { Benchmark, History } from './experience/charts.js';
+import { icon } from './experience/icons.js';
 
 const byId=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const app=byId('app');
@@ -26,9 +30,9 @@ const ambience=createAmbience();
 const status=byId('app-status');
 type Session=ReturnType<typeof createSensorExperiment>;
 type View=ReturnType<typeof mapView>;
-type State={date:string;scenario:ScenarioId;speed:number;low:boolean;volume:number;sensors:number[];budget:SensorBudget;method:Method;cell:number;layer:Layer};
+type State={date:string;scenario:ScenarioId;speed:number;low:boolean;volume:number;sensors:number[];budget:SensorBudget;method:Method;cell:number;layer:Layer;terrain:boolean};
 let resumed=false;
-const defaults:State={date:openingDate,scenario:'historical',speed:1,low:false,volume:.30,sensors:[],budget:5,method:'gp',cell:65,layer:'moisture'};
+const defaults:State={date:openingDate,scenario:'historical',speed:1,low:false,volume:.30,sensors:[],budget:5,method:'gp',cell:65,layer:'moisture',terrain:true};
 function restore():State {
   try {
     const saved=JSON.parse(localStorage.getItem(storeKey)??'null') as Partial<State>|null;
@@ -42,7 +46,7 @@ function restore():State {
       speed:typeof saved.speed==='number'&&[1,2,5,15].includes(saved.speed)?saved.speed:1,
       method:saved.method==='idw'?'idw':'gp',layer:saved.layer&&Object.hasOwn(layerInfo,saved.layer)?saved.layer:'moisture',
       volume:typeof saved.volume==='number'&&Number.isFinite(saved.volume)?limit(saved.volume,0,1):.30,
-      low:saved.low===true};
+      low:saved.low===true,terrain:saved.terrain!==false};
   } catch{return {...defaults};}
 }
 const state=restore();
@@ -54,7 +58,7 @@ let mode:Mode='observe',playing=!motion.matches&&!resumed,quiet=false,sound=fals
 let lens:number|null=null,sync=false,sensorViewUncertainty=false;
 let moving=false,moveFrom:number|null=null, strategy:'manual'|Strategy='manual',competing:''|Strategy='';
 let simulation:Simulation, input:Awaited<ReturnType<typeof loadModelAssets>>, frame:Frame;
-let relief:HTMLCanvasElement,envMap:View,historicalMap:View,sensorMap:View,otherSensors:View;
+let relief:Relief,envMap:View,historicalMap:View,sensorMap:View,otherSensors:View;
 let experiment:Session,experimentFrame='',sensorDirty=true,ready=false;
 let lastReconstruction:ReturnType<Session['reconstruct']>;
 let sensorMethod:Method|undefined;
@@ -63,6 +67,9 @@ let peer:{key:string; results:ReturnType<Session['reconstruct']>; plan:number[]}
 let lastTick=performance.now(),carry=0;
 let readback=0;
 const dialog=byId<HTMLDialogElement>('model-dialog');
+const chartDialog=byId<HTMLDialogElement>('chart-dialog');
+const inlineHistory=historyChart(byId<HTMLCanvasElement>('trend'),byId('trend-readout'));
+const expandedHistory=historyChart(byId<HTMLCanvasElement>('wide-trend'),byId('wide-trend-readout'));
 const epochYear=(date:string)=>Number(date.slice(0,4));
 
 function setMode(next:Mode){
@@ -114,7 +121,8 @@ function renderTimeline(){
   range.style.setProperty('--progress',`${Number(range.value)/Number(range.max)*100}%`);
   range.setAttribute('aria-valuetext',showDate(date));
   const play=byId<HTMLButtonElement>('play');
-  play.textContent=playing?'Ⅱ':'▶';
+  const glyph=playing?'pause':'play';
+  if(play.dataset.icon!==glyph){play.innerHTML=icon(glyph);play.dataset.icon=glyph;}
   play.title=playing?'Pause timeline':'Play timeline';
   play.setAttribute('aria-label',play.title);
   if(frame){
@@ -129,7 +137,7 @@ function refreshCaption(){
   byId('observe-view').classList.toggle('lensed',lens!==null);
   const toggle=byId('lens-toggle');
   toggle.setAttribute('aria-expanded',String(lens!==null));
-  toggle.innerHTML=lens===null?`<span aria-hidden="true">⊙</span> ${copy.fieldLens}`:copy.closeLens;
+  toggle.innerHTML=lens===null?icon('lens')+' '+copy.fieldLens:icon('close')+' '+copy.closeLens;
   if(lens===null)return;
   const plant=species[lens]!;
   byId('species-name').textContent=plant.name;
@@ -139,30 +147,30 @@ function refreshCaption(){
   document.querySelectorAll<HTMLButtonElement>('[data-species]').forEach(btn=>btn.setAttribute('aria-pressed',String(Number(btn.dataset.species)===lens)));
 }
 function paintLegend(id:string,palette:string,from:number,to:number,unit:string,label:string){
-  byId(id).innerHTML=`<span>${label}</span><div class="legend-bar"><span>${from}</span><i style="background:${legendStyle(palette)}"></i><span>${to} ${unit}</span></div>`;
+  const stops=legendStops(from,to);
+  byId(id).innerHTML=`<span>${label} <small>${unit}</small></span><div class="legend-bar"><i style="background:${legendStyle(palette)}"></i><div>${stops.map(n=>`<span>${n}</span>`).join('')}</div></div>`;
 }
 function coordinates(cell:number){
   const [west,south,east,north]=simulation.grid.bounds;
   const row=Math.floor(cell/12),column=cell%12;
   return `${Math.abs(north-(row+.5)*(north-south)/12).toFixed(3)}° S · ${(west+(column+.5)*(east-west)/12).toFixed(3)}° E`;
 }
-function compareDate(frame:Frame){
-  const y=epochYear(frame.date);
-  const first=Math.max(start,dateNum(frame.date)-50*dayMs);
-  const last=dateNum(frame.date), key=frame.date+':'+frame.scenario;
+let chartSamples:{key:string; rows:Frame[]}|null=null;
+let historyData:History|undefined, trendKey='';
+function historyForCell():History {
+  const last=dateNum(frame.date),first=Math.max(start,last-119*dayMs);
+  const key=frame.date+':'+frame.scenario;
   if(chartSamples?.key!==key){
     const rows:Frame[]=[];
-    for(let n=first;n<=last;n+=2*dayMs)rows.push(simulation.at(iso(n),state.scenario));
+    for(let n=first;n<=last;n+=dayMs)rows.push(simulation.at(iso(n),state.scenario));
     chartSamples={key,rows};
   }
-  const samples=chartSamples.rows;
-  const chart=byId<HTMLCanvasElement>('trend');
-  chart.setAttribute('aria-label',`Cell trend from ${shortDate.format(first)} to ${shortDate.format(last)} ${y}. Teal is simulated moisture. Olive is optical greenness.`);
-  trend(chart,[{values:samples.map(a=>a.moisture[state.cell]!),colour:'#418181',min:0,max:1},
-    {values:samples.map(a=>a.ndvi[state.cell]!),colour:'#818650',min:0,max:1}]);
+  const monthly=input.assets.vegetation.rows.flatMap(row=>{
+    const time=Date.UTC(Number(row.month.slice(0,4)),Number(row.month.slice(5,7)),1);
+    return time<first||time>last?[]:[{time,month:row.month,ndvi:row.ndvi[state.cell]??null,ndmi:row.ndmi[state.cell]??null}];
+  });
+  return {current:last,daily:chartSamples.rows.map(f=>({time:dateNum(f.date),moisture:f.moisture[state.cell]!})),monthly};
 }
-let trendKey='';
-let chartSamples:{key:string; rows:Frame[]}|null=null;
 let historicalFrame:Frame|undefined;
 function sameDateHistory(){
   if(historicalFrame?.date!==frame.date)historicalFrame=simulation.at(frame.date,'historical');
@@ -170,9 +178,16 @@ function sameDateHistory(){
 }
 function paintTrend(){
   const detail=byId<HTMLDetailsElement>('trend-detail');
-  if(!detail.open||!ready||mode!=='beneath')return;
+  if((!detail.open&&!chartDialog.open)||!ready||mode!=='beneath')return;
   const key=`${frame.date}:${frame.scenario}:${state.cell}`;
-  if(trendKey!==key){compareDate(frame);trendKey=key;}
+  if(trendKey!==key){
+    historyData=historyForCell();trendKey=key;
+    inlineHistory.set(historyData);
+    if(chartDialog.open)expandedHistory.set(historyData);
+    const caption=`Cell ${Math.floor(state.cell/12)+1} · ${state.cell%12+1} / ${scenarioNames[frame.scenario]}`;
+    byId('history-caption').textContent=caption;
+    byId('expanded-caption').textContent=caption;
+  }
 }
 function paintEnvironment(){
   const l=layerInfo[state.layer], values=layerValues(frame,state.layer), current=values[state.cell]??NaN;
@@ -181,11 +196,11 @@ function paintEnvironment(){
     historicalMap=mapView(simulation.grid,relief,inspectCell,'Historical comparison grid');
     byId('env-map').append(envMap.root);byId('env-compare').append(historicalMap.root);
   }
-  const opts={values,range:[l.min,l.max] as const,palette:l.palette,uniform:l.regional,active:state.cell};
+  const opts={values,range:[l.min,l.max] as const,palette:l.palette,uniform:l.regional,active:state.cell,terrain:state.terrain};
   envMap.update(opts);
   byId('env-compare-pane').hidden=!sync;
   byId('environment-maps').classList.toggle('paired',sync);
-  pressed('sync',sync);
+  pressed('sync',sync);pressed('env-terrain',state.terrain);
   const heading=scenarioNames[state.scenario];
   byId('main-map-label').textContent=heading;
   byId('beneath-date').textContent=`${season(frame.date)} / ${showDate(frame.date)}`;
@@ -196,7 +211,7 @@ function paintEnvironment(){
   if(original)historicalMap.update({...opts,values:layerValues(original,state.layer)});
   const origin=l.regional?`${copy.region} ${l.origin}.`:l.origin;
   const modified=frame.environment.forcingKind==='counterfactual'&&['rain','vpd'].includes(state.layer);
-  byId('map-note').textContent=modified?`Counterfactual forcing · ${origin}`:origin;
+  byId('map-note').textContent=(modified?`Counterfactual forcing · ${origin}`:origin)+(state.terrain?' · 200 m contours, interpolated from the 32 × 32 elevation grid.':'');
   const month=frame.opticalObservationMonths[state.cell];
   const support=state.layer==='rain'?simulation.climateSupport().era5:simulation.climateSupport().era5_land;
   const alt=simulation.topography().elevation[state.cell]??NaN;
@@ -223,10 +238,10 @@ function ensureExperiment() {
     experimentFrame=match;sensorDirty=true;
   }
 }
-function trials(a:readonly number[],b:readonly number[]) {
+function trials(a:readonly number[],b:readonly number[],budget=state.budget) {
   const withheld=Array.from({length:frame.moisture.length},(_,n)=>n).filter(n=>!a.includes(n)&&!b.includes(n));
   const scores=[a,b].map(sites=>{
-    const trial=session(20,withheld);
+    const trial=session(budget,withheld);
     sites.forEach(n=>trial.place(n));
     return trial.evaluate(state.method);
   });
@@ -240,7 +255,7 @@ function benefit() {
   if(next===undefined){byId('benefit-text').textContent='20 sensors is the largest supported budget.';return;}
   const plan=session(20).suggest('uncertainty');
   const sites=[...state.sensors,...plan.filter(n=>!state.sensors.includes(n))].slice(0,next);
-  const scores=trials(state.sensors,sites);
+  const scores=trials(state.sensors,sites,next);
   const before=scores.a.rmse??0,after=scores.b.rmse??0,diff=before-after;
   byId('benefit-text').textContent=`Adding ${next-state.sensors.length} site(s) selected by uncertainty changes withheld RMSE from ${before.toFixed(3)} to ${after.toFixed(3)} (${diff>=0?'−':'+'}${Math.abs(diff).toFixed(3)} on ${scores.count} common cells).`;
 }
@@ -273,6 +288,44 @@ function sensorAction(cell:number) {
   strategy='manual';sensorDirty=true;
   save();paintSensors();
 }
+const percentage=(x:number|null)=>x===null?'—':`${Math.round(x*100)}%`;
+function compareMetrics(scores:ReturnType<typeof trials>,strategy:Strategy) {
+  const rows=[
+    ['RMSE',value(scores.a.rmse,3),value(scores.b.rmse,3)],
+    ['MAE',value(scores.a.mae,3),value(scores.b.mae,3)],
+    ['Coverage within 3 km',percentage(scores.a.spatialCoverage),percentage(scores.b.spatialCoverage)],
+    ['Mean GP spread',value(scores.a.meanUncertainty,3),value(scores.b.meanUncertainty,3)],
+  ];
+  const delta=(scores.b.rmse??0)-(scores.a.rmse??0);
+  const change=Math.abs(delta)<.0005?'RMSE is tied to three decimals.':`${strategies[strategy]} RMSE is ${Math.abs(delta).toFixed(3)} ${delta<0?'lower':'higher'} than yours.`;
+  return `<div class="reading-label">Paired trial</div><p class="note">${state.sensors.length} sensors each · budget ${state.budget} · same ${scores.count} withheld cells · seed ${seed}</p>
+    <table><thead><tr><th scope="col">Metric</th><th scope="col">Your layout</th><th scope="col">${strategies[strategy]}</th></tr></thead>
+    <tbody>${rows.filter(row=>state.method==='gp'||row[0]!=='Mean GP spread').map(([label,a,b])=>`<tr><th scope="row">${label}</th><td>${a}</td><td>${b}</td></tr>`).join('')}</tbody></table>
+    <p class="note pair-note">${change}</p>`;
+}
+
+const budgetPlot=byId<HTMLCanvasElement>('budget-plot');
+let benchmark:Benchmark|undefined,loadingBenchmark=false;
+async function paintBenchmark(){
+  if(!byId<HTMLDetailsElement>('budget-benchmark').open||mode!=='sensors')return;
+  const note=byId('benchmark-note');
+  if(!benchmark){
+    if(loadingBenchmark)return;
+    loadingBenchmark=true;
+    try{
+      const response=await fetch(new URL('./data/model/benchmark.json',document.baseURI));
+      if(!response.ok)throw new Error('Benchmark unavailable');
+      benchmark=await response.json() as Benchmark;
+    }catch{note.textContent='The precomputed benchmark could not be loaded.';return;}
+    finally{loadingBenchmark=false;}
+  }
+  drawBenchmark(budgetPlot,benchmark,state.method,state.budget);
+  note.textContent=`Aggregate precomputed trials · ${benchmark.dates.length} dates × ${benchmark.seeds.length} seeds · ${methods[state.method]}. The current trial is reported separately.`;
+  const selected=benchmark.rows.filter(row=>row.budget===state.budget&&row.method===state.method);
+  byId('benchmark-at-budget').textContent=`At ${state.budget} sensors · ${benchmarkLegend.map(s=>`${s.name} ${value(selected.find(r=>r.strategy===s.id)?.rmse??null,3)}`).join(' · ')}`;
+}
+new ResizeObserver(()=>{if(benchmark&&byId<HTMLDetailsElement>('budget-benchmark').open&&mode==='sensors')drawBenchmark(budgetPlot,benchmark,state.method,state.budget);}).observe(budgetPlot);
+
 function paintSensors() {
   ensureExperiment();
   if(!sensorMap){
@@ -300,25 +353,30 @@ function paintSensors() {
   const palette=uncertainty?'uncertainty':'water';
   const range:readonly [number,number]=uncertainty?[0,.14]:[0,1];
   const values=uncertainty?lastReconstruction.std!:lastReconstruction.estimate;
-  sensorMap.update({values,range,palette,active:state.cell},state.sensors,moveFrom);
-  if(competing) {
-    const key=`${experimentFrame}:${competing}:${state.budget}:${state.method}`;
+  sensorMap.update({values,range,palette,active:state.cell,terrain:state.terrain},state.sensors,moveFrom);
+  const paired=competing!==''&&state.sensors.length>0;
+  if(competing&&paired) {
+    const key=`${experimentFrame}:${competing}:${state.budget}:${state.method}:${state.sensors.length}`;
     const different=peer?.key!==key;
     if(different){
-      const what=session(),plan=what.autoPlace(competing).map(r=>r.cell);
+      const what=session(),plan=what.suggest(competing).slice(0,state.sensors.length);
+      plan.forEach(n=>what.place(n));
       peer={key,plan,results:what.reconstruct(state.method)};
     }
     const {plan,results}=peer!;
-    if(different||scoresUpdated) {
+    if(different||scoresUpdated||byId('comparison-metrics').childElementCount===0) {
       const scores=trials(state.sensors,plan);
       byId('sensor-compare-label').textContent=strategies[competing];
-      byId('comparison-metrics').textContent=`Same ${scores.count} withheld cells. Your RMSE ${value(scores.a.rmse,3)} · ${strategies[competing]} ${value(scores.b.rmse,3)}.`;
+      byId('comparison-metrics').innerHTML=compareMetrics(scores,competing);
     }
-    otherSensors.update({values:uncertainty?results.std!:results.estimate,range,palette,active:state.cell},plan);
+    otherSensors.update({values:uncertainty?results.std!:results.estimate,range,palette,active:state.cell,terrain:state.terrain},plan);
   }
-  byId('sensor-compare-pane').hidden=!competing;
-  byId('sensor-maps').classList.toggle('paired',!!competing);
+  byId('sensor-compare-pane').hidden=!paired;
+  byId('sensor-maps').classList.toggle('paired',paired);
   byId('comparison-metrics').hidden=!competing;
+  if(competing&&!paired)byId('comparison-metrics').textContent='Place at least one sensor to compare layouts with equal sensor counts.';
+  pressed('sensor-terrain',state.terrain);
+  void paintBenchmark();
   byId('experiment-map-label').textContent=strategy==='manual'?'Your layout':strategies[strategy];
   byId('sensors-date').textContent=`${showDate(frame.date)} / ${scenarioNames[frame.scenario]}`;
   const uncertaintyToggle=byId<HTMLButtonElement>('reveal-uncertainty');
@@ -361,7 +419,15 @@ function report(){
   ctx.fillStyle='#e2d4a3';ctx.font='23px system-ui';ctx.fillText('JONKERSHOEK   /   SYNTHETIC FIELD EXPERIMENT',85,84);
   ctx.fillStyle='#f9efd6';ctx.font='69px Georgia';ctx.fillText('The Forest Before the Fire',85,168);
   ctx.font='25px system-ui';ctx.fillText(`${showDate(frame.date)}  ·  ${scenarioNames[frame.scenario]}  ·  ${methods[state.method]}`,85,228);
-  printMap(ctx,relief,simulation.grid,84,345,610,610,{values:lastReconstruction.estimate,range:[0,1]},state.sensors);
+  const geo=measures(simulation.grid), mapW=640,mapH=mapW*geo.height/geo.width;
+  printMap(ctx,relief,simulation.grid,84,320,mapW,mapH,{values:lastReconstruction.estimate,range:[0,1]},state.sensors);
+  const scaleY=320+mapH+24;
+  const bar=ctx.createLinearGradient(84,0,84+mapW,0);
+  for(const stop of legendStops(0,1))bar.addColorStop(stop,heat(stop,'water',0,1));
+  ctx.fillStyle=bar;ctx.fillRect(84,scaleY,mapW,12);
+  ctx.fillStyle='#28392c';ctx.font='20px system-ui';ctx.textAlign='center';
+  for(const stop of legendStops(0,1))ctx.fillText(String(stop),84+stop*mapW,scaleY+36);
+  ctx.textAlign='left';ctx.fillText('Reconstructed moisture state · unitless',84,scaleY+67);
   ctx.fillStyle='#28392c';ctx.font='43px Georgia';ctx.fillText(strategies[strategy]+' layout',755,418);
   ctx.font='29px system-ui';
   const rows=[`${state.sensors.length} of ${state.budget} sensors  ·  seed ${seed}`,
@@ -375,7 +441,7 @@ function report(){
     'Errors and spread apply to this experiment. Nominal GP',
     'intervals undercovered the benchmark reference values.',
     'Coordinates and terrain reflect the simulation grid.'].forEach((s,i)=>ctx.fillText(s,755,854+i*30));
-  ctx.font='24px Georgia';ctx.fillText('↑ N     Jonkershoek, Western Cape, South Africa',85,1000);
+  ctx.font='20px system-ui';ctx.fillText('North up · 200 m elevation contours · Jonkershoek, Western Cape, South Africa',85,1062);
   download(c,`jonkershoek-sensors-${frame.date}.png`);
 }
 function changeSeason(offset:number) {
@@ -405,6 +471,8 @@ dialog.addEventListener('close',configureLandscape);
 button('play',()=>setPlaying(!playing));
 button('previous-season',()=>changeSeason(-1));
 button('next-season',()=>changeSeason(1));
+button('previous-day',()=>changeDate(iso(dateNum(state.date)-dayMs)));
+button('next-day',()=>changeDate(iso(dateNum(state.date)+dayMs)));
 button('restart',()=>{changeDate(openingDate);lens=null;render();announce('Opening date restored.');});
 change('speed',result=>{state.speed=+result;save();});
 change('year',year=>{
@@ -422,6 +490,7 @@ button('fullscreen',()=>{
 document.addEventListener('fullscreenchange',()=>{
   const text=document.fullscreenElement?copy.leaveFullscreen:copy.fullscreen;
   byId('fullscreen').setAttribute('aria-label',text);byId('fullscreen').title=text;
+  byId('fullscreen').innerHTML=icon(document.fullscreenElement?'shrink':'fullscreen');
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&quiet)toggledCopy(false);});
 button('postcard',()=>{void scene.postcard().then(c=>download(c,`jonkershoek-${state.date}.png`));});
@@ -450,6 +519,16 @@ function january(date:string){
 }
 button('jan-early',()=>january('2024-01-05'));button('jan-late',()=>january('2024-01-26'));
 byId('trend-detail').addEventListener('toggle',paintTrend);
+button('enlarge-chart',()=>{
+  chartDialog.showModal();
+  paintTrend();
+  if(historyData)expandedHistory.set(historyData);
+});
+button('close-chart',()=>chartDialog.close());
+const toggleTerrain=()=>{state.terrain=!state.terrain;save();render();};
+button('env-terrain',toggleTerrain);
+button('sensor-terrain',toggleTerrain);
+byId('budget-benchmark').addEventListener('toggle',()=>{void paintBenchmark();});
 change('budget',b=>{
   if(!ready)return;
   const budget=Number(b) as SensorBudget;
@@ -483,7 +562,7 @@ function clock(now:number){
   if(now-lastTick<90)return;
   const delta=Math.min(now-lastTick,250);
   lastTick=now;
-  if(!ready||!playing||document.hidden||dialog.open)return;
+  if(!ready||!playing||document.hidden||dialog.open||chartDialog.open)return;
   carry+=delta*state.speed*.0018;
   if(carry>=1){
     const step=Math.floor(carry);

@@ -1,6 +1,6 @@
-# Phase 3 integration
+# Scientific browser API
 
-Phase 2 provides native ES modules and TypeScript declarations at `dist/model/` after `pnpm build`. Vite application code can import `./model/index.js` from within `src/`. A page served from the built site's root can import `./model/index.js` directly. The loader's defaults resolve the data relative to the emitted module. Inside a Vite bundle, pass a base URL explicitly to account for the bundler's asset path.
+The scientific model provides native ES modules and TypeScript declarations at `dist/model/` after `pnpm build`. Vite application code can import `./model/index.js` from within `src/`. A page served from the built site's root can import `./model/index.js` directly. The loader's defaults resolve the data relative to the emitted module. Inside a Vite bundle, pass a base URL explicitly to account for the bundler's asset path.
 
 ```ts
 import { loadModelAssets, createSimulation, createSensorExperiment } from './model/index.js';
@@ -34,4 +34,6 @@ const metrics = experiment.evaluate('gp');
 - Sensor budgets are 1, 3, 5, 10 and 20. `autoPlace` replaces the current layout. Create a fresh experiment when its date, scenario or seed changes and persist these inputs plus cell IDs to replay. Highlight that reconstruction uncertainty describes the synthetic exercise, and IDW returns `null` for uncertainty. Live scoring excludes active sensor cells and gives aggregate errors only. The experiment keeps the synthetic reference outside the placement and reconstruction functions. Browser code is inspectable, so this is experimental isolation.
 - Load assets once on mode entry. The first request builds the historical trajectory, and the engine caches it plus the most recent counterfactual. Calculate a date frame on date or scenario changes, not on animation ticks. For a live slider, avoid repeated scenario rebuilds while dragging. Reconstruct only when sensor placements change. The full statistical benchmark is precomputed in `data/model/benchmark.json`.
 
-A rendering layer can keep deterministic model progress separate from the animation clock. Keep all provenance and experimental labels visible as the interface is added.
+The application computes daily simulation frames when date or scenario changes. Its separate animation clock interpolates the growth response of individually seeded plants. The environment workspace plots historical NDVI and NDMI as discrete monthly compositing records on the date they become available. Missing cell-months remain explicit. Terrain structure comes from the 32 × 32 elevation and land-cover grid. All model and sensor interactions use the 12 × 12 grid. The study data manifest describes original support, units, provenance and checksums. [Data manifest](../public/data/provenance.json)
+
+Regional field observations provide ecological context. Independent paired gravimetric measurements and site/year-blocked evaluation would be needed to validate a live-fuel-moisture estimator. Dead-fuel response would require its own observations and state.
