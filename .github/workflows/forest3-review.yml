@@ -1,0 +1,91 @@
+name: Review the living landscape
+on:
+  push:
+    branches: [phase3-experience-review]
+permissions:
+  contents: write
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      VITE_SITE_URL: https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage
+      FOREST_CAPTURE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - run: pip install -q -r pipeline/requirements.txt Pillow==11.3.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: python -m pipeline verify
+      - run: python -m unittest discover -s tests -v
+      - run: python -m pipeline.exploratory --check
+      - run: node pipeline/benchmark.mjs --check
+      - run: pnpm test:model
+      - name: Exercise all modes and export browser captures
+        run: |
+          npm install --prefix "$RUNNER_TEMP/forest-browser" --no-save playwright@1.58.2
+          export FOREST_PLAYWRIGHT="$RUNNER_TEMP/forest-browser/node_modules/playwright"
+          if command -v google-chrome > /dev/null; then
+            export FOREST_CHROMIUM="$(command -v google-chrome)"
+          else
+            "$RUNNER_TEMP/forest-browser/node_modules/.bin/playwright" install chromium
+          fi
+          mkdir -p "$RUNNER_TEMP/forest-www/advent-of-slop-07-seasonal-foliage"
+          cp -a dist/. "$RUNNER_TEMP/forest-www/advent-of-slop-07-seasonal-foliage/"
+          python -m http.server 4173 --bind 127.0.0.1 --directory "$RUNNER_TEMP/forest-www" > "$RUNNER_TEMP/forest-server.log" 2>&1 &
+          trap 'kill $!' EXIT
+          curl --retry 5 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4173/advent-of-slop-07-seasonal-foliage/ -o /dev/null
+          node tests/experience-browser.cjs
+      - name: Save captures for inspection
+        if: always()
+        run: |
+          if ! compgen -G "qa-output/*.jpg" > /dev/null; then exit 0; fi
+          python - <<'PY'
+          import base64
+          from pathlib import Path
+          from PIL import Image, ImageOps, ImageDraw
+          root=Path('qa-output')
+          files=sorted(root.glob('*.jpg'))
+          sheet=Image.new('RGB',(960,300*((len(files)+1)//2)), '#eee6d4')
+          text=ImageDraw.Draw(sheet)
+          for i,path in enumerate(files):
+              x,y=i%2*480,i//2*300
+              thumb=ImageOps.contain(Image.open(path).convert('RGB'),(470,274))
+              sheet.paste(thumb,(x+(480-thumb.width)//2,y+8))
+              text.text((x+10,y+282),path.stem,fill='#203529')
+          sheet.save(root/'contact.jpg',quality=78,optimize=True)
+          preview=root/'preview.png'
+          if preview.exists():
+              image=Image.open(preview).convert('RGB')
+              assert image.size==(1200,630)
+              image.save(preview,optimize=True)
+          transfer=Path('qa-transfer')
+          transfer.mkdir(exist_ok=True)
+          for path in [root/'contact.jpg',preview]:
+              if not path.exists(): continue
+              raw=base64.b64encode(path.read_bytes()).decode('ascii')
+              for i in range(0,len(raw),48000):
+                  (transfer/f'{path.name}.{i:08}').write_text(raw[i:i+48000]+'\n')
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add qa-output qa-transfer
+          git diff --cached --quiet && exit 0
+          git commit -m 'Capture the living landscape in Chromium'
+          git push origin HEAD:phase3-experience-review
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always()
+        with:
+          name: The Forest Before the Fire - screenshots and downloads
+          path: qa-output/*
+          retention-days: 30
