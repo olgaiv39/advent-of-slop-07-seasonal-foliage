@@ -1,0 +1,46 @@
+name: Check public Western Cape datasets
+on:
+  push:
+    branches: [phase1-data-check]
+permissions:
+  contents: read
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe actual coverage and public downloads
+        run: |
+          python3 - <<'PY'
+          import urllib.request as req, urllib.parse as parse, json, concurrent.futures
+          bbox='18.955,-34.095,19.155,-33.925'
+          def check(k,u):
+              try:
+                  request=req.Request(u,headers={'User-Agent':'ForestBeforeFire/1.0','Range':'bytes=0-4095'} if k.startswith('asset') else {'User-Agent':'ForestBeforeFire/1.0'})
+                  with req.urlopen(request,timeout=35) as r:
+                      if k.startswith('asset'): print(k,r.status,r.headers.get('Content-Range'),r.read(4).hex());return
+                      content=r.read()
+                      if k=='figshare':
+                          d=json.loads(content);print(k,d['license'],d['files'])
+                      elif k.startswith('sentinel'):
+                          d=json.loads(content); fs=d['features'];print(k,len(fs),[(f['id'],f['properties'].get('eo:cloud_cover')) for f in fs[:4]])
+                          if fs:
+                              f=fs[0]
+                              print(k,'asset metadata',[(band,p.get('gsd'),p.get('raster:bands'),p.get('href')) for band,p in f['assets'].items() if band in ['red','nir','swir16','scl']])
+                      elif k.startswith('era'):
+                          d=json.loads(content);print(k,d['latitude'],d['longitude'],d['hourly_units'],{k:v[:3] for k,v in d['hourly'].items()})
+                      else: print(k,r.status,content[:1200].decode(errors='replace'))
+              except Exception as e: print(k,type(e).__name__,e)
+          jobs={}
+          for year in (2021,2022,2023,2025):
+              for coll in ('sentinel-2-c1-l2a','sentinel-2-l2a'):
+                  jobs[f'sentinel {year} {coll}']='https://earth-search.aws.element84.com/v1/search?'+parse.urlencode({'collections':coll,'bbox':bbox,'datetime':f'{year}-07-01T00:00:00Z/{year}-07-31T23:59:59Z','limit':12})
+          jobs['figshare']='https://api.figshare.com/v2/articles/25413790'
+          for m in ['era5','era5_land']:
+              jobs[m]='https://archive-api.open-meteo.com/v1/archive?'+parse.urlencode({'latitude':-34.01,'longitude':19.055,'start_date':'2025-12-30','end_date':'2025-12-31','hourly':'temperature_2m,relative_humidity_2m,wind_speed_10m,precipitation,soil_moisture_0_to_7cm','timezone':'Africa/Johannesburg','models':m,'elevation':'nan'})
+          jobs['chirps']='https://upwell.pfeg.noaa.gov/erddap/griddap/chirps20GlobalDailyP05.csv?'+parse.quote('precip[(2025-12-30T00:00:00Z):1:(2025-12-31T00:00:00Z)][(-34.075):1:(-33.925)][(18.975):1:(19.125)]','[],():')
+          jobs['asset worldcover']='https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_S36E018_Map.tif'
+          key='Copernicus_DSM_COG_10_S35_00_E019_00_DEM'
+          jobs['asset dem']='https://copernicus-dem-30m.s3.amazonaws.com/'+key+'/'+key+'.tif'
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+              list(pool.map(lambda p:check(*p),jobs.items()))
+          PY
