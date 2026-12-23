@@ -1,0 +1,46 @@
+name: Verify the living landscape on GitHub Pages
+on:
+  push:
+    branches: [phase3-experience-live]
+permissions:
+  contents: read
+jobs:
+  public-browser-and-assets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      SITE: https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage/
+      VITE_SITE_URL: https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Compare live HTML, artwork, preview and scientific assets
+        run: |
+          for i in {1..36}; do
+            if curl -fsS -H 'Cache-Control: no-cache' "$SITE?release=$GITHUB_SHA" -o "$RUNNER_TEMP/forest-page" && cmp -s dist/index.html "$RUNNER_TEMP/forest-page"; then break; fi
+            sleep 4
+          done
+          cmp dist/index.html "$RUNNER_TEMP/forest-page"
+          while IFS= read -r file; do
+            curl -fsS -H 'Cache-Control: no-cache' "$SITE${file#dist/}?release=$GITHUB_SHA" -o "$RUNNER_TEMP/forest-asset"
+            cmp "$file" "$RUNNER_TEMP/forest-asset"
+          done < <(find dist/art dist/assets dist/data dist/model -type f | sort)
+          curl -fsS -H 'Cache-Control: no-cache' "${SITE}preview.png?release=$GITHUB_SHA" -o "$RUNNER_TEMP/forest-preview"
+          cmp dist/preview.png "$RUNNER_TEMP/forest-preview"
+          echo 'The public page, bundles, original art, preview and the scientific assets match the release build.'
+      - name: Run public browser regressions
+        run: |
+          npm install --prefix "$RUNNER_TEMP/forest-browser" --no-save playwright@1.58.2
+          export FOREST_PLAYWRIGHT="$RUNNER_TEMP/forest-browser/node_modules/playwright"
+          if command -v google-chrome > /dev/null; then
+            export FOREST_CHROMIUM="$(command -v google-chrome)"
+          else
+            "$RUNNER_TEMP/forest-browser/node_modules/.bin/playwright" install chromium
+          fi
+          node tests/experience-browser.cjs "$SITE"
