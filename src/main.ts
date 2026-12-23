@@ -1,4 +1,495 @@
-// The page starts here. This line only shows that it is published.
-const app = document.querySelector<HTMLElement>('#app');
-if (app === null) throw new Error('Missing #app in index.html');
-app.textContent = 'Nothing here yet.';
+import './experience/style.css';
+import { createSensorExperiment, createSimulation, loadModelAssets, sensorBudgets } from './model/index.js';
+import type { Frame, Method, ScenarioId, SensorBudget, Simulation, Strategy } from './model/index.js';
+import { createAmbience } from './experience/ambience.js';
+import { copy, layerInfo, layerValues, location, methods, modes, scenarioNames, season, shortDate, showDate, species, strategies, value } from './experience/copy.js';
+import type { Layer, Mode } from './experience/copy.js';
+import { bloomCaption, createLandscape } from './experience/landscape.js';
+import { layout } from './experience/layout.js';
+import { legendStyle, makeRelief, mapView, printMap, trend } from './experience/terrain.js';
+
+const byId=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
+const app=byId('app');
+app.innerHTML=layout();
+app.querySelector<HTMLElement>('.scene')!.style.backgroundImage=`url(${new URL('./art/jonkershoek.webp',document.baseURI).href})`;
+const openingDate='2024-10-18';
+const dayMs=86_400_000;
+const dateNum=(date:string)=>Date.parse(date+'T00:00:00Z');
+const iso=(date:number)=>new Date(date).toISOString().slice(0,10);
+const start=dateNum('2021-01-01'),end=dateNum('2025-12-31');
+const limit=(n:number,a:number,b:number)=>Math.max(a,Math.min(b,n));
+const storeKey='jonkershoek-field-notes-v1';
+const seed=17011;
+const motion=matchMedia('(prefers-reduced-motion: reduce)');
+const scene=createLandscape(byId<HTMLCanvasElement>('landscape'));
+const ambience=createAmbience();
+const status=byId('app-status');
+type Session=ReturnType<typeof createSensorExperiment>;
+type View=ReturnType<typeof mapView>;
+type State={date:string;scenario:ScenarioId;speed:number;low:boolean;volume:number;sensors:number[];budget:SensorBudget;method:Method;cell:number;layer:Layer};
+const defaults:State={date:openingDate,scenario:'historical',speed:1,low:false,volume:.30,sensors:[],budget:5,method:'gp',cell:65,layer:'moisture'};
+function restore():State {
+  try {
+    const saved=JSON.parse(localStorage.getItem(storeKey)??'null') as Partial<State>|null;
+    if(!saved)return {...defaults};
+    const date=typeof saved.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(saved.date)&&dateNum(saved.date)>=start&&dateNum(saved.date)<=end&&iso(dateNum(saved.date))===saved.date?saved.date:openingDate;
+    const budget=saved.budget&&sensorBudgets.includes(saved.budget)?saved.budget:defaults.budget;
+    const sensors=Array.isArray(saved.sensors)?[...new Set(saved.sensors.filter(n=>Number.isInteger(n)&&n>=0&&n<144))].slice(0,budget):[];
+    return {date,budget,sensors,scenario:saved.scenario&&Object.hasOwn(scenarioNames,saved.scenario)?saved.scenario:'historical',
+      cell:typeof saved.cell==='number'&&Number.isInteger(saved.cell)&&saved.cell>=0&&saved.cell<144?saved.cell:65,
+      speed:typeof saved.speed==='number'&&[1,2,5,15].includes(saved.speed)?saved.speed:1,
+      method:saved.method==='idw'?'idw':'gp',layer:saved.layer&&Object.hasOwn(layerInfo,saved.layer)?saved.layer:'moisture',
+      volume:typeof saved.volume==='number'&&Number.isFinite(saved.volume)?limit(saved.volume,0,1):.30,
+      low:saved.low===true};
+  } catch{return {...defaults};}
+}
+const state=restore();
+function save(){try{localStorage.setItem(storeKey,JSON.stringify(state));}catch{/* Storage can be disabled. */}}
+function select(id:string,text:string|number){byId<HTMLSelectElement>(id).value=String(text);}
+function pressed(id:string,on:boolean){byId(id).setAttribute('aria-pressed',String(on));}
+function announce(message:string){status.textContent=message;}
+let mode:Mode='observe',playing=!motion.matches,quiet=false,sound=false;
+let lens:number|null=null,sync=false,sensorViewUncertainty=false;
+let moving=false,moveFrom:number|null=null, strategy:'manual'|Strategy='manual',competing:''|Strategy='';
+let simulation:Simulation, input:Awaited<ReturnType<typeof loadModelAssets>>, frame:Frame;
+let relief:HTMLCanvasElement,envMap:View,historicalMap:View,sensorMap:View,otherSensors:View;
+let experiment:Session,experimentFrame='',sensorDirty=true,ready=false;
+let lastReconstruction:ReturnType<Session['reconstruct']>;
+let sensorVisualKey='', otherPlan:number[]=[];
+let lastTick=performance.now(),carry=0;
+let readback=0;
+const dialog=byId<HTMLDialogElement>('model-dialog');
+const epochYear=(date:string)=>Number(date.slice(0,4));
+
+function setMode(next:Mode){
+  if(mode!==next&&next!=='observe')playing=false;
+  mode=next;
+  app.dataset.mode=next;
+  for(const name of Object.keys(modes) as Mode[])byId(name+'-view').hidden=name!==next;
+  document.querySelectorAll<HTMLButtonElement>('.tabs [data-mode]').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.mode===next)));
+  window.scrollTo({top:0,behavior:'instant'});
+  render();
+}
+function setPlaying(on:boolean) {
+  playing=on;carry=0;lastTick=performance.now();renderTimeline();
+  configureLandscape();
+}
+function changeDate(date:string,manual=true){
+  if(!Number.isFinite(dateNum(date)))return;
+  const next=iso(limit(dateNum(date),start,end));
+  if(manual)setPlaying(false);
+  if(next!==state.date){state.date=next;sensorDirty=true;save();}
+  render();
+}
+function configureLandscape(){
+  scene.configure({active:playing&&!motion.matches&&!dialog.open,low:state.low||motion.matches,visible:mode==='observe',lens});
+}
+function seenFrame(){
+  if(!ready)return;
+  if(frame?.date===state.date&&frame?.scenario===state.scenario)return;
+  frame=simulation.at(state.date,state.scenario);
+  scene.update(frame);
+  ambience.weather(frame.environment.windMPerSecond??2,frame.environment.forcingPrecipitationMm??0);
+}
+function renderTimeline(){
+  const date=state.date,year=epochYear(date),jan=Date.UTC(year,0,1);
+  byId('active-season').textContent=season(date);
+  const el=byId<HTMLTimeElement>('active-date');
+  el.dateTime=date;el.textContent=showDate(date);
+  select('year',year);select('speed',state.speed);
+  byId<HTMLInputElement>('date').value=date;
+  const range=byId<HTMLInputElement>('scrub');
+  range.max=String((Date.UTC(year+1,0,1)-jan)/dayMs-1);
+  range.value=String((dateNum(date)-jan)/dayMs);
+  range.style.setProperty('--progress',`${Number(range.value)/Number(range.max)*100}%`);
+  range.setAttribute('aria-valuetext',showDate(date));
+  const play=byId<HTMLButtonElement>('play');
+  play.textContent=playing?'Ⅱ':'▶';
+  play.title=playing?'Pause timeline':'Play timeline';
+  play.setAttribute('aria-label',play.title);
+  if(frame){
+    const t=frame.environment.temperatureC,r=frame.environment.forcingPrecipitationMm;
+    const branch=frame.scenario==='historical'?'':'. '+scenarioNames[frame.scenario];
+    byId('active-weather').textContent=`${value(t,1)} °C · ${value(r,1)} mm rain${branch}`;
+  }
+}
+function refreshCaption(){
+  byId('ecology-caption').textContent=bloomCaption(state.date);
+  byId('lens').hidden=lens===null;
+  byId('observe-view').classList.toggle('lensed',lens!==null);
+  const toggle=byId('lens-toggle');
+  toggle.setAttribute('aria-expanded',String(lens!==null));
+  toggle.innerHTML=lens===null?`<span aria-hidden="true">⊙</span> ${copy.fieldLens}`:copy.closeLens;
+  if(lens===null)return;
+  const plant=species[lens]!;
+  byId('species-name').textContent=plant.name;
+  byId('species-latin').textContent=plant.scientific;
+  byId('species-text').textContent=plant.detail;
+  const link=byId<HTMLAnchorElement>('species-source');link.href=plant.source;link.target='_blank';link.rel='noopener';
+  document.querySelectorAll<HTMLButtonElement>('[data-species]').forEach(btn=>btn.setAttribute('aria-pressed',String(Number(btn.dataset.species)===lens)));
+}
+function paintLegend(id:string,palette:string,from:number,to:number,unit:string,label:string){
+  byId(id).innerHTML=`<span>${label}</span><div class="legend-bar"><span>${from}</span><i style="background:${legendStyle(palette)}"></i><span>${to} ${unit}</span></div>`;
+}
+function coordinates(cell:number){
+  const [west,south,east,north]=simulation.grid.bounds;
+  const row=Math.floor(cell/12),column=cell%12;
+  return `${Math.abs(north-(row+.5)*(north-south)/12).toFixed(3)}° S · ${(west+(column+.5)*(east-west)/12).toFixed(3)}° E`;
+}
+function compareDate(frame:Frame){
+  const y=epochYear(frame.date);
+  const first=Math.max(start,dateNum(frame.date)-50*dayMs);
+  const last=Math.min(end,dateNum(frame.date)+2*dayMs);
+  const samples:Frame[]=[];
+  for(let n=first;n<=last;n+=2*dayMs)samples.push(simulation.at(iso(n),state.scenario));
+  const chart=byId<HTMLCanvasElement>('trend');
+  chart.setAttribute('aria-label',`Cell trend from ${shortDate.format(first)} to ${shortDate.format(last)} ${y}. Teal is simulated moisture. Olive is optical greenness.`);
+  trend(chart,[{values:samples.map(a=>a.moisture[state.cell]!),colour:'#418181',min:0,max:1},
+    {values:samples.map(a=>a.ndvi[state.cell]!),colour:'#818650',min:0,max:1}]);
+}
+let trendKey='';
+function paintTrend(){
+  const detail=byId<HTMLDetailsElement>('trend-detail');
+  if(!detail.open||!ready||mode!=='beneath')return;
+  const key=`${frame.date}:${frame.scenario}:${state.cell}`;
+  if(trendKey!==key){compareDate(frame);trendKey=key;}
+}
+function paintEnvironment(){
+  const l=layerInfo[state.layer], values=layerValues(frame,state.layer), current=values[state.cell]??NaN;
+  if(!envMap){
+    envMap=mapView(simulation.grid,relief,inspectCell,'Environmental grid');
+    historicalMap=mapView(simulation.grid,relief,inspectCell,'Historical comparison grid');
+    byId('env-map').append(envMap.root);byId('env-compare').append(historicalMap.root);
+  }
+  const opts={values,range:[l.min,l.max] as const,palette:l.palette,uniform:l.regional,active:state.cell};
+  envMap.update(opts);
+  byId('env-compare-pane').hidden=!sync;
+  byId('environment-maps').classList.toggle('paired',sync);
+  pressed('sync',sync);
+  const heading=scenarioNames[state.scenario];
+  byId('main-map-label').textContent=heading;
+  byId('beneath-date').textContent=`${season(frame.date)} / ${showDate(frame.date)}`;
+  select('scenario',state.scenario);select('layer',state.layer);
+  byId('scenario-note').hidden=state.scenario==='historical';
+  paintLegend('environment-legend',l.palette,l.min,l.max,l.unit,l.name);
+  const original=sync?simulation.at(frame.date,'historical'):null;
+  if(original)historicalMap.update({...opts,values:layerValues(original,state.layer)});
+  const origin=l.regional?`${copy.region} ${l.origin}.`:l.origin;
+  const modified=frame.environment.forcingKind==='counterfactual'&&['rain','vpd'].includes(state.layer);
+  byId('map-note').textContent=modified?`Counterfactual forcing · ${origin}`:origin;
+  const month=frame.opticalObservationMonths[state.cell];
+  const support=state.layer==='rain'?simulation.climateSupport().era5:simulation.climateSupport().era5_land;
+  const alt=simulation.topography().elevation[state.cell]??NaN;
+  const originalValue=original?layerValues(original,state.layer)[state.cell]:undefined;
+  const comparison=originalValue!==undefined&&Number.isFinite(originalValue)&&Number.isFinite(current)?
+    `<span class="compare-delta">Δ ${current-originalValue>=0?'+':''}${(current-originalValue).toFixed(2)} vs historical</span>`:'';
+  byId('cell-reading').innerHTML=`
+    <div class="reading-label">${l.regional?'Regional estimate':`Cell ${Math.floor(state.cell/12)+1} · ${state.cell%12+1}`}</div>
+    <div class="reading-value">${value(current,state.layer==='optics'?0:2)} <small>${l.unit}</small></div>
+    ${comparison}<p class="note">${l.regional&&support?`Native centre ${Math.abs(support[1]??0).toFixed(2)}° S · ${(support[0]??0).toFixed(2)}° E`:coordinates(state.cell)}</p>
+    <p class="note">${l.regional?'Weather support is wider than a display cell.':`${value(alt,0)} m elevation · ${month?`optical composite ${month}`:'no optical composite'}`}</p>`;
+  paintTrend();
+}
+function inspectCell(cell:number) {state.cell=cell;save();paintEnvironment();}
+
+function session(budget:SensorBudget=state.budget,holdout?:readonly number[]):Session {
+  return createSensorExperiment(frame,input.coefficients.sensor,seed,budget,holdout);
+}
+function ensureExperiment() {
+  const match=frame.date+':'+frame.scenario;
+  if(!experiment||experimentFrame!==match){
+    experiment=session();
+    state.sensors.forEach(n=>experiment.place(n));
+    experimentFrame=match;sensorDirty=true;
+  }
+}
+function trials(a:readonly number[],b:readonly number[]) {
+  const withheld=Array.from({length:frame.moisture.length},(_,n)=>n).filter(n=>!a.includes(n)&&!b.includes(n));
+  const scores=[a,b].map(sites=>{
+    const trial=session(20,withheld);
+    sites.forEach(n=>trial.place(n));
+    return trial.evaluate(state.method);
+  });
+  return {a:scores[0]!,b:scores[1]!,count:withheld.length};
+}
+function feedback(text:string) {byId('sensor-status').textContent=text;}
+function benefit() {
+  const details=byId<HTMLDetailsElement>('benefit');
+  if(!details.open||mode!=='sensors'||!ready)return;
+  const next=sensorBudgets.find(n=>n>state.sensors.length);
+  if(next===undefined){byId('benefit-text').textContent='20 sensors is the largest supported budget.';return;}
+  const plan=session(20).suggest('uncertainty');
+  const sites=[...state.sensors,...plan.filter(n=>!state.sensors.includes(n))].slice(0,next);
+  const scores=trials(state.sensors,sites);
+  const before=scores.a.rmse??0,after=scores.b.rmse??0,diff=before-after;
+  byId('benefit-text').textContent=`Adding ${next-state.sensors.length} site(s) selected by uncertainty changes withheld RMSE from ${before.toFixed(3)} to ${after.toFixed(3)} (${diff>=0?'−':'+'}${Math.abs(diff).toFixed(3)} on ${scores.count} common cells).`;
+}
+function applySensorPlan(next:Strategy) {
+  ensureExperiment();
+  state.sensors=experiment.autoPlace(next).map(r=>r.cell);
+  strategy=next;moving=false;moveFrom=null;sensorDirty=true;
+  save();feedback(`${strategies[next]} layout placed ${state.sensors.length} sensors.`);paintSensors();
+}
+function sensorAction(cell:number) {
+  ensureExperiment();
+  state.cell=cell;
+  const already=state.sensors.includes(cell);
+  if(moving){
+    if(moveFrom===null){
+      if(already){moveFrom=cell;feedback('Select a new cell for this sensor.');}
+      else feedback('Select an existing sensor to move.');
+      paintSensors();return;
+    }
+    if(already){moveFrom=cell;feedback('Select an empty cell for this sensor.');paintSensors();return;}
+    experiment.remove(moveFrom);experiment.place(cell);
+    moving=false;moveFrom=null;feedback('Sensor moved.');
+  } else if(already){
+    experiment.remove(cell);feedback('Sensor removed.');
+  } else {
+    if(state.sensors.length>=state.budget){feedback('Budget reached. Select an existing sensor to remove it or use Move sensor.');paintSensors();return;}
+    experiment.place(cell);feedback('Sensor placed.');
+  }
+  state.sensors=experiment.readings().map(r=>r.cell);
+  strategy='manual';sensorDirty=true;
+  save();paintSensors();
+}
+function paintSensors() {
+  ensureExperiment();
+  if(!sensorMap){
+    sensorMap=mapView(simulation.grid,relief,sensorAction,'Interactive sensor placement grid');
+    otherSensors=mapView(simulation.grid,relief,n=>{state.cell=n;save();paintSensors();},'Comparison layout grid');
+    byId('sensor-map').append(sensorMap.root);byId('sensor-compare').append(otherSensors.root);
+  }
+  const uncertainty=sensorViewUncertainty&&state.method==='gp';
+  const displayKey=`${experimentFrame}:${state.method}:${uncertainty}:${competing}:${state.budget}`;
+  const detail=byId<HTMLDetailsElement>('benefit');
+  let peerOpts:{values:Float32Array;range:readonly [number,number];palette:string;active:number}|null=null;
+  if(sensorDirty||sensorVisualKey!==displayKey) {
+    lastReconstruction=experiment.reconstruct(state.method);
+    const score=experiment.evaluate(state.method);
+    const pct=score.spatialCoverage===null?'—':`${Math.round(score.spatialCoverage*100)}%`;
+    byId('metrics').innerHTML=`
+      <div class="metric-head"><strong>${state.budget-state.sensors.length}</strong><span>of ${state.budget} sensors available</span></div>
+      <dl class="metric-list">
+        <div><dt>Coverage within 3 km</dt><dd>${pct}</dd></div>
+        <div><dt>Withheld MAE</dt><dd>${value(score.mae,3)}</dd></div>
+        <div><dt>Withheld RMSE</dt><dd>${value(score.rmse,3)}</dd></div>
+        <div><dt>Mean GP spread</dt><dd>${value(score.meanUncertainty,3)}</dd></div>
+      </dl>`;
+    if(competing){
+      const what=session();otherPlan=what.autoPlace(competing).map(r=>r.cell);
+      const result=what.reconstruct(state.method),scores=trials(state.sensors,otherPlan);
+      peerOpts={values:uncertainty?result.std!:result.estimate,
+        palette:uncertainty?'uncertainty':'water',range:uncertainty?[0,.14]:[0,1],active:state.cell};
+      byId('sensor-compare-label').textContent=strategies[competing];
+      byId('comparison-metrics').textContent=`Same ${scores.count} withheld cells. Your RMSE ${value(scores.a.rmse,3)} · ${strategies[competing]} ${value(scores.b.rmse,3)}.`;
+    }
+    sensorDirty=false;sensorVisualKey=displayKey;
+    if(detail.open)benefit();
+  }
+  const palette=uncertainty?'uncertainty':'water';
+  const range:readonly [number,number]=uncertainty?[0,.14]:[0,1];
+  const values=uncertainty?lastReconstruction.std!:lastReconstruction.estimate;
+  sensorMap.update({values,range,palette,active:state.cell},state.sensors,moveFrom);
+  if(peerOpts)otherSensors.update(peerOpts,otherPlan);
+  byId('sensor-compare-pane').hidden=!competing;
+  byId('sensor-maps').classList.toggle('paired',!!competing);
+  byId('comparison-metrics').hidden=!competing;
+  byId('experiment-map-label').textContent=strategy==='manual'?'Your layout':strategies[strategy];
+  byId('sensors-date').textContent=`${showDate(frame.date)} / ${scenarioNames[frame.scenario]}`;
+  const uncertaintyToggle=byId<HTMLButtonElement>('reveal-uncertainty');
+  uncertaintyToggle.disabled=state.method==='idw';
+  uncertaintyToggle.title=state.method==='idw'?'Gaussian process provides an uncertainty layer.':'Show GP posterior standard deviation';
+  uncertaintyToggle.textContent=uncertainty?'Show reconstruction':'Show uncertainty';
+  pressed('reveal-uncertainty',uncertainty);
+  pressed('move',moving);
+  byId('move-help').textContent=moving?'Select a sensor, then select an empty cell.':'Select a sensor again to remove it.';
+  paintLegend('sensor-legend',palette,range[0],range[1],'unitless',uncertainty?'GP reconstruction spread · synthetic':'Reconstructed moisture state · synthetic');
+  select('strategy',strategy);select('budget',state.budget);select('method',state.method);select('compare-strategy',competing);
+}
+
+function render(){
+  seenFrame();
+  if(ready&&mode==='beneath')paintEnvironment();
+  if(ready&&mode==='sensors')paintSensors();
+  renderTimeline();
+  refreshCaption();
+  configureLandscape();
+}
+
+function download(canvas:HTMLCanvasElement,name:string){
+  canvas.toBlob(blob=>{
+    if(!blob){announce('The download could not be created.');return;}
+    const href=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=href;a.download=name;document.body.append(a);a.click();a.remove();
+    window.setTimeout(()=>URL.revokeObjectURL(href),3000);
+    announce('Download created.');
+  },'image/png');
+}
+
+function report(){
+  if(!ready||!experiment)return;
+  const c=document.createElement('canvas');
+  c.width=1600;c.height=1100;
+  const ctx=c.getContext('2d')!, score=experiment.evaluate(state.method);
+  ctx.fillStyle='#eee8d7';ctx.fillRect(0,0,c.width,c.height);
+  ctx.fillStyle='#273729';ctx.fillRect(0,0,1600,285);
+  ctx.fillStyle='#e2d4a3';ctx.font='23px system-ui';ctx.fillText('JONKERSHOEK   /   SYNTHETIC FIELD EXPERIMENT',85,84);
+  ctx.fillStyle='#f9efd6';ctx.font='69px Georgia';ctx.fillText('The Forest Before the Fire',85,168);
+  ctx.font='25px system-ui';ctx.fillText(`${showDate(frame.date)}  ·  ${scenarioNames[frame.scenario]}  ·  ${methods[state.method]}`,85,228);
+  printMap(ctx,relief,simulation.grid,84,345,610,610,{values:lastReconstruction.estimate,range:[0,1]},state.sensors);
+  ctx.fillStyle='#28392c';ctx.font='43px Georgia';ctx.fillText(strategies[strategy]+' layout',755,418);
+  ctx.font='29px system-ui';
+  const rows=[`${state.sensors.length} of ${state.budget} sensors  ·  seed ${seed}`,
+    `${score.withheld} withheld cells`,
+    `Withheld MAE   ${value(score.mae,3)}`,`Withheld RMSE   ${value(score.rmse,3)}`,
+    `Coverage within 3 km   ${score.spatialCoverage===null?'—':Math.round(score.spatialCoverage*100)+'%'}`,
+    `Mean GP spread   ${value(score.meanUncertainty,3)}`];
+  rows.forEach((s,i)=>ctx.fillText(s,755,489+i*53));
+  ctx.fillStyle='#52604e';ctx.font='21px system-ui';
+  ['Dimensionless synthetic reference and noisy virtual readings.',
+    'Errors and spread apply to this experiment. Nominal GP',
+    'intervals undercovered the benchmark reference values.',
+    'Coordinates and terrain reflect the simulation grid.'].forEach((s,i)=>ctx.fillText(s,755,854+i*30));
+  ctx.font='24px Georgia';ctx.fillText('↑ N     Jonkershoek, Western Cape, South Africa',85,1000);
+  download(c,`jonkershoek-sensors-${frame.date}.png`);
+}
+function changeSeason(offset:number) {
+  const dates=[0,2,5,8,11],m=Number(state.date.slice(5,7))-1;
+  if(offset>0){
+    const next=dates.find(t=>t>m)??14;
+    changeDate(iso(Date.UTC(epochYear(state.date),next,1)));
+  }else{
+    const previous=dates.filter(t=>t<m).at(-1)??-4;
+    changeDate(iso(Date.UTC(epochYear(state.date),previous,1)));
+  }
+}
+
+function button(id:string,fn:()=>void){byId<HTMLButtonElement>(id).addEventListener('click',fn);}
+function change(id:string,fn:(v:string)=>void){byId<HTMLSelectElement>(id).addEventListener('change',e=>fn((e.target as HTMLSelectElement).value));}
+function toggledCopy(hidden:boolean) {
+  quiet=hidden;app.classList.toggle('unframed',quiet);byId('restore').hidden=!quiet;
+  if(quiet)byId('restore').focus();else byId('hide').focus();
+}
+
+document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(btn=>btn.addEventListener('click',()=>setMode(btn.dataset.mode as Mode)));
+document.querySelectorAll<HTMLButtonElement>('[data-species]').forEach(btn=>btn.addEventListener('click',()=>{lens=Number(btn.dataset.species);render();}));
+document.querySelectorAll<HTMLButtonElement>('[data-month]').forEach(btn=>btn.addEventListener('click',()=>changeDate(`${epochYear(state.date)}-${btn.dataset.month}-01`)));
+button('inside',()=>{dialog.showModal();configureLandscape();});
+button('close-model',()=>dialog.close());
+dialog.addEventListener('close',configureLandscape);
+button('play',()=>setPlaying(!playing));
+button('previous-season',()=>changeSeason(-1));
+button('next-season',()=>changeSeason(1));
+button('restart',()=>{changeDate(openingDate);lens=null;render();announce('Opening date restored.');});
+change('speed',result=>{state.speed=+result;save();});
+change('year',year=>{
+  const tail=state.date.slice(4),attempt=year+tail;
+  changeDate(iso(dateNum(attempt)).slice(0,4)===year&&iso(dateNum(attempt))===attempt?attempt:year+'-02-28');
+});
+change('date',v=>changeDate(v));
+byId<HTMLInputElement>('scrub').addEventListener('input',e=>changeDate(iso(Date.UTC(epochYear(state.date),0,1)+Number((e.target as HTMLInputElement).value)*dayMs)));
+button('lens-toggle',()=>{lens=lens===null?0:null;render();if(lens!==null)byId('species-name').parentElement?.querySelector('button')?.focus();});
+button('hide',()=>toggledCopy(true));button('restore',()=>toggledCopy(false));
+button('fullscreen',()=>{
+  if(document.fullscreenElement){void document.exitFullscreen().catch(()=>announce('Fullscreen is unavailable.'));return;}
+  void app.requestFullscreen?.().catch(()=>announce('Fullscreen is unavailable.'));
+});
+document.addEventListener('fullscreenchange',()=>{
+  const text=document.fullscreenElement?copy.leaveFullscreen:copy.fullscreen;
+  byId('fullscreen').setAttribute('aria-label',text);byId('fullscreen').title=text;
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&quiet)toggledCopy(false);});
+button('postcard',()=>{void scene.postcard().then(c=>download(c,`jonkershoek-${state.date}.png`));});
+button('sound',()=>{
+  const next=!sound;
+  void ambience.set(next).then(()=>{
+    sound=next;pressed('sound',sound);byId('sound').textContent=sound?'Sound on':'Sound off';
+  }).catch(()=>announce('Sound is unavailable in this browser.'));
+});
+byId<HTMLInputElement>('volume').value=String(state.volume*100);
+ambience.setVolume(state.volume);
+byId<HTMLInputElement>('volume').addEventListener('input',e=>{state.volume=Number((e.target as HTMLInputElement).value)/100;ambience.setVolume(state.volume);save();});
+byId<HTMLInputElement>('low-effects').checked=state.low;
+byId<HTMLInputElement>('low-effects').addEventListener('change',e=>{state.low=(e.target as HTMLInputElement).checked;save();configureLandscape();});
+button('sync',()=>{
+  sync=!sync;
+  if(sync&&state.scenario==='historical')state.scenario='extended-dry';
+  save();render();
+});
+change('layer',l=>{state.layer=l as Layer;save();render();});
+change('scenario',v=>{state.scenario=v as ScenarioId;if(state.scenario==='historical')sync=false;save();render();});
+function january(date:string){
+  state.scenario='historical';state.layer='moisture';sync=false;
+  byId<HTMLDetailsElement>('trend-detail').open=true;
+  changeDate(date);
+}
+button('jan-early',()=>january('2024-01-05'));button('jan-late',()=>january('2024-01-26'));
+byId('trend-detail').addEventListener('toggle',paintTrend);
+change('budget',b=>{
+  if(!ready)return;
+  const budget=Number(b) as SensorBudget;
+  state.budget=budget;
+  if(state.sensors.length>budget){
+    for(const n of state.sensors.slice(budget))experiment.remove(n);
+    state.sensors=state.sensors.slice(0,budget);
+    moveFrom=null;moving=false;
+    feedback(`Kept the first ${budget} sensors to fit the budget.`);
+  }
+  experiment.setBudget(budget);
+  if(strategy!=='manual'){applySensorPlan(strategy);return;}
+  sensorDirty=true;save();paintSensors();
+});
+change('method',m=>{state.method=m as Method;save();render();});
+change('strategy',s=>{
+  if(!ready)return;
+  if(s==='manual'){strategy=s;paintSensors();}
+  else applySensorPlan(s as Strategy);
+});
+change('compare-strategy',s=>{competing=s as ''|Strategy;render();});
+button('move',()=>{if(!ready)return;moving=!moving;moveFrom=null;feedback(moving?'Select a sensor to move.':'Select a cell to place a sensor.');paintSensors();});
+button('reset-sensors',()=>{if(!ready)return;experiment.reset();state.sensors=[];strategy='manual';moving=false;moveFrom=null;sensorDirty=true;save();feedback('Layout reset.');paintSensors();});
+button('reveal-uncertainty',()=>{if(!ready)return;sensorViewUncertainty=!sensorViewUncertainty;paintSensors();});
+button('export-report',report);
+byId('benefit').addEventListener('toggle',benefit);
+motion.addEventListener('change',()=>{if(motion.matches)setPlaying(false);configureLandscape();});
+document.addEventListener('visibilitychange',()=>{lastTick=performance.now();carry=0;ambience.visibility();});
+function clock(now:number){
+  requestAnimationFrame(clock);
+  if(now-lastTick<90)return;
+  const delta=Math.min(now-lastTick,250);
+  lastTick=now;
+  if(!ready||!playing||document.hidden||dialog.open)return;
+  carry+=delta*state.speed*.0018;
+  if(carry>=1){
+    const step=Math.floor(carry);
+    const next=dateNum(state.date)+step*dayMs;
+    carry-=step;
+    if(next>end){setPlaying(false);changeDate(iso(end),false);}
+    else changeDate(iso(next),false);
+  }
+  if(now-readback>=650){
+    app.dataset.renderCount=String(scene.renderCount);
+    readback=now;
+  }
+}
+requestAnimationFrame(clock);
+render();
+
+async function startExperience() {
+  try {
+    announce(copy.loading);
+    input=await loadModelAssets(new URL('./data/',document.baseURI));
+    simulation=createSimulation(input.assets,input.coefficients);
+    relief=makeRelief(simulation.grid,simulation.topography());
+    ready=true;app.dataset.ready='true';
+    announce('The landscape is ready.');
+    render();
+  } catch(error) {
+    console.error(error);
+    const problem=document.createElement('p');
+    problem.className='failure';problem.textContent=copy.loadError;
+    app.prepend(problem);announce(copy.loadError);setPlaying(false);
+  }
+}
+void startExperience();
