@@ -1,0 +1,43 @@
+name: Check alternate 2022 optical coverage
+on:
+  push:
+    branches: [phase1-coverage-check]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check public archive metadata
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request as req, urllib.parse as p
+          bbox='18.95,-34.10,19.15,-33.90'
+          hosts=[('pc','https://planetarycomputer.microsoft.com/api/stac/v1'),('cdse','https://stac.dataspace.copernicus.eu/v1')]
+          for name,base in hosts:
+              params=p.urlencode({'collections':'sentinel-2-l2a','bbox':bbox,'datetime':'2022-10-01T00:00:00Z/2022-10-31T23:59:59Z','limit':12})
+              try:
+                  with req.urlopen(base+'/search?'+params,timeout=18) as r: v=json.load(r)
+                  found=v.get('features',[])
+                  print(name,len(found),[(f['id'],f['properties'].get('eo:cloud_cover')) for f in found[:5]])
+                  if found:
+                      f=found[0]
+                      print(name,'assets',list(f['assets']))
+                      for k,a in f['assets'].items():
+                          if k not in ('B04','B8A','B11','SCL','product-metadata','granule-metadata','safe-manifest'): continue
+                          print(k,a.get('href'),a.get('raster:bands'),a.get('type'))
+                          if name=='pc' and k in ('B8A','product-metadata'):
+                              sig='https://planetarycomputer.microsoft.com/api/sas/v1/sign?'+p.urlencode({'href':a['href']})
+                              with req.urlopen(sig,timeout=18) as r: u=json.load(r)['href']
+                              request=req.Request(u,headers={'Range':'bytes=0-2047'})
+                              with req.urlopen(request,timeout=18) as r:
+                                  print(k,'anonymous range status',r.status,'bytes',r.headers.get('Content-Range'),'magic',r.read(4).hex())
+              except Exception as e: print(name,type(e).__name__,e)
+          case='S2A_34HCH_20220724_0_L2A'
+          link='https://earth-search.aws.element84.com/v1/collections/sentinel-2-l2a/items/'+case
+          with req.urlopen(link,timeout=18) as r: item=json.load(r)
+          print('Legacy flags', {k:v for k,v in item.get('properties',{}).items() if 'offset' in k or 'baseline' in k})
+          for k,a in item['assets'].items():
+              if k in ('nir08','red','swir16','scl','metadata','product-metadata','granule-metadata'):
+                  print(k,a.get('href'),a.get('raster:bands'))
+          PY
