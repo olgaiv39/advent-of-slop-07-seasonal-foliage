@@ -1,6 +1,6 @@
 {
   "name": "Jonkershoek and adjacent Boland mountains, Western Cape, South Africa",
-  "bounds": [18.95, -34.10, 19.15, -33.90],
+  "bounds": [18.90, -34.10, 19.15, -33.90],
   "weather_point": [19.04, -34.02],
   "sentinel_tile": "34HCH",
   "start": "2021-01-01",

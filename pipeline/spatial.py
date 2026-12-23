@@ -13,7 +13,7 @@ from rasterio.merge import merge
 from rasterio.transform import from_bounds
 from rasterio.vrt import WarpedVRT
 
-from .acquire import DEM, S2_COLLECTIONS, WORLDCOVER, months, scenes
+from .acquire import DEM, S2_COLLECTIONS, WORLDCOVER, months, scenes, signed_url
 
 CRS = 'EPSG:4326'
 S2_NATIVE_METRES = {'red': 10, 'nir08': 20, 'swir16': 20, 'scl': 20}
@@ -97,7 +97,13 @@ def scene_cells(scene, config, cache):
     with rasterio.Env(**HTTP):
         for name, asset in scene['assets'].items():
             method = Resampling.average if name == 'red' else Resampling.nearest
-            data = window(asset['url'], bounds, shape, asset['nodata'], method)
+            if scene['access'] == 'public_asset_signing':
+                try:
+                    data = window(signed_url(asset['url']), bounds, shape, asset['nodata'], method)
+                except Exception:
+                    raise RuntimeError(f"Could not range-read {name} in public scene {scene['id']}") from None
+            else:
+                data = window(asset['url'], bounds, shape, asset['nodata'], method)
             bands[name] = data if name == 'scl' else reflectance(data, asset, name)
     valid, ndvi, ndmi = scene_indices(bands)
     coverage = blocked(valid, grid).mean(axis=1)
@@ -143,10 +149,11 @@ def monthly(config, month, cache, pinned):
         counts = mask.sum(axis=0)
         row['valid_scene_count'] = counts.tolist()
         row['max_clear_fraction'] = numbers(np.max([r['fraction'] for r in rasters], axis=0), 3)
-        with warnings.catch_warnings():
-            warnings.simplefilter('ignore', RuntimeWarning)
-            for name in ('ndvi', 'ndmi'):
-                row[name] = numbers(np.nanmedian(np.array([r[name] for r in rasters], dtype=float), axis=0), 4)
+        present = counts > 0
+        for name in ('ndvi', 'ndmi'):
+            medians = np.full(size, np.nan)
+            medians[present] = np.nanmedian(np.array([r[name] for r in rasters], dtype=float)[:,present], axis=0)
+            row[name] = numbers(medians, 4)
     return row, chosen, attempted
 
 
@@ -157,10 +164,9 @@ def seasonal_anomalies(records):
         for name in ('ndvi', 'ndmi'):
             columns = np.array([r[name] for r in others], dtype=float).reshape(len(others), len(row[name]))
             count = np.isfinite(columns).sum(axis=0)
-            with warnings.catch_warnings():
-                warnings.simplefilter('ignore', RuntimeWarning)
-                reference = np.nanmedian(columns, axis=0)
-            reference[count < 3] = np.nan
+            reference = np.full(len(row[name]), np.nan)
+            supported = count >= 3
+            reference[supported] = np.nanmedian(columns[:,supported], axis=0)
             row[name + '_anomaly'] = numbers(np.array(row[name], dtype=float)-reference, 4)
             if name == 'ndvi':
                 row['reference_year_count'] = count.tolist()

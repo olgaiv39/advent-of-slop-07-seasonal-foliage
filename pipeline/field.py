@@ -38,7 +38,9 @@ def inventory(rows):
             'functional_types': dict(sorted(Counter(r['functional_type'] for r in rows if r['functional_type']).items())),
             'land_cover': dict(sorted(Counter(r['land_cover'] for r in rows if r['land_cover']).items())),
             'missing': {k: sum(not present(row[k]) for row in rows) for k in ('taxon', 'functional_type', 'protocol', 'land_cover', 'sample_kind', 'sample_time')},
-            'flagged_rows': sum(present(r['flag']) for r in rows)}
+            'flagged_rows': sum(present(r['flag']) for r in rows),
+            'isolated_rows': sum(r['isolated'] is True for r in rows),
+            'missing_isolation_flag': sum(r['isolated'] is None for r in rows)}
 
 
 def acquire_field(config, cache):
@@ -82,6 +84,7 @@ def acquire_field(config, cache):
             scope = 'window' if west <= lon <= east and south <= lat <= north else 'region' if distance <= config['field_radius_km'] else 'outside'
             def value_or_none(k):
                 return str(row[k]).strip() if present(row[k]) else None
+            isolation = str(row['Isolated data point']).strip().lower()
             records.append({
                 'id': id_, 'site': str(row['Site name']), 'position': [round(lon, 6), round(lat, 6)],
                 'scope': scope, 'distance_km': round(distance, 3), 'date': observed,
@@ -89,6 +92,7 @@ def acquire_field(config, cache):
                 'taxon': value_or_none('Species collected'), 'functional_type': value_or_none('Species functional type'),
                 'land_cover': value_or_none('IGBP Land Cover'), 'protocol': value_or_none('Protocol'),
                 'sample_kind': value_or_none('Individual sample or mean value'), 'flag': value_or_none('Extra information/Quality Flag'),
+                'isolated': {'true': True, 'false': False, '1': True, '0': False}.get(isolation),
             })
         protocols = wb['Protocol'].values
         keys = next(protocols)

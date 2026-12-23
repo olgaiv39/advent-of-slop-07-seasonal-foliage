@@ -14,6 +14,7 @@ from .weather import acquire_weather
 SOURCE_INFO = {
     'sentinel2': {'description': 'Sentinel-2 Level-2A bottom-of-atmosphere surface reflectance',
                   'reference': 'https://github.com/Element84/earth-search/blob/main/docs/collections/sentinel-2-l2a.md',
+                  'alternative_access': 'https://planetarycomputer.microsoft.com/dataset/sentinel-2-l2a',
                   'licence': 'https://cds.climate.copernicus.eu/licences/ec-sentinel',
                   'credit': 'Contains modified Copernicus Sentinel data (2021–2025) via Earth Search.',
                   'native_resolution_m': {'B04': 10, 'B8A': 20, 'B11': 20, 'SCL': 20}},
@@ -24,7 +25,8 @@ SOURCE_INFO = {
     'dem': {'reference': 'https://registry.opendata.aws/copernicus-dem/',
             'licence': 'https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf',
             'native_resolution_m': 30, 'source_imagery_years': [2011,2015],
-            'credit': 'Source: Copernicus DEM GLO-30, © DLR e.V. 2010–2014 and Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; aggregated and terrain derivatives calculated.'},
+            'credit': 'Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.',
+            'liability': 'The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.'},
     'worldcover': {'reference': 'https://esa-worldcover.org/en/data-access', 'licence': 'https://creativecommons.org/licenses/by/4.0/',
                    'credit': 'Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.',
                    'year': 2021, 'native_resolution_m': 10},

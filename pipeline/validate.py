@@ -84,6 +84,10 @@ def validate(out, config):
         require(item['clear_fraction'] >= config['min_scene_clear_fraction'], 'A cloud-rejected or insufficient scene contributed data')
         require(set(item['assets'])==set(S2_NATIVE_METRES), 'Missing Sentinel-2 bands or cloud layer')
         require(all(a['resolution_m']==S2_NATIVE_METRES[k] for k,a in item['assets'].items()), 'Sentinel-2 asset resolution mismatch')
+        require(all('?' not in a['url'] for a in item['assets'].values()), 'Temporary access URL leaked into the public manifest')
+        if item['collection']=='planetary-computer-sentinel-2-l2a':
+            require(item['access']=='public_asset_signing' and len(item['calibration_sha256'])==64 and item['calibration_source'].endswith('.xml'),
+                    'Alternate scenes need their published SAFE calibration evidence')
     missing_indices = Counter()
     size = math.prod(config['vegetation_grid'])
     seen_scene_ids = []
@@ -126,7 +130,7 @@ def validate(out, config):
     overlap = 0
     for row in observations:
         require(set(row)=={'id','site','position','scope','distance_km','date','sample_time','lfmc_pct_dry_mass','taxon',
-                           'functional_type','land_cover','protocol','sample_kind','flag'}, 'Field record contains unapproved fields')
+                           'functional_type','land_cover','protocol','sample_kind','flag','isolated'}, 'Field record contains unapproved fields')
         in_range([row['lfmc_pct_dry_mass']],0,1000,'observed LFMC (%)')
         require(row['lfmc_pct_dry_mass'] is not None and len(row['position'])==2, 'Invalid dry-mass observation')
         inside = in_window(config['bounds'],row['position'])

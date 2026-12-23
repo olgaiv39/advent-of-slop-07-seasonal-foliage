@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from pipeline.acquire import load_config, days, months
+from pipeline.acquire import load_config, days, months, safe_calibration
 from pipeline.build import canonical, SCHEMA
 from pipeline.field import distance_km, sampling_date
 from pipeline.spatial import display_grid, scene_indices, scl_mask, seasonal_anomalies, reflectance, terrain_slopes
@@ -93,6 +93,15 @@ class TestWeather(unittest.TestCase):
 
 
 class TestSatellite(unittest.TestCase):
+    def test_extract_exact_band_offsets_from_reprocessed_safe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'MTD_MSIL2A.xml'
+            path.write_text('<meta><BOA_QUANTIFICATION_VALUE>10000</BOA_QUANTIFICATION_VALUE>'
+                            '<BOA_ADD_OFFSET band_id="3">-1000</BOA_ADD_OFFSET>'
+                            '<BOA_ADD_OFFSET band_id="8">-1000</BOA_ADD_OFFSET>'
+                            '<BOA_ADD_OFFSET band_id="11">-1000</BOA_ADD_OFFSET></meta>')
+            self.assertEqual(safe_calibration(path),{k:(.0001,-.1) for k in ('red','nir08','swir16')})
+
     def test_cloud_shadow_and_buffer_excluded(self):
         scl = np.full((7,7),4)
         scl[2,2]=9
