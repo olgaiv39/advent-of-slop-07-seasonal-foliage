@@ -24,6 +24,10 @@ async function visit(browser,viewport,extra={}){
   await p.waitForSelector('#app[data-ready=true]');
   await p.waitForLoadState('networkidle');
   assert.equal(await p.locator('advent-badge[day="7"][name="Seasonal foliage"]').count(),1);
+  const badge=await p.locator('advent-badge nav').boundingBox();
+  const tabs=await p.locator('.tabs').boundingBox();
+  assert.ok(badge.y+badge.height<=tabs.y,'The badge must sit above the navigation');
+
   return {c,p,errors};
 }
 async function desktopFlow(browser){
@@ -49,6 +53,9 @@ async function desktopFlow(browser){
   await p.locator('#lens-toggle').click();
   await p.waitForLoadState('networkidle');
   await p.waitForTimeout(300);
+  await day(p,'2024-11-17');
+  await day(p,'2024-11-18');
+  await p.waitForTimeout(100);
   await shot(p,'03-field-lens');
   for(const [id,name] of [[1,'Erica plukenetii'],[2,'Elegia capensis']]){
     await p.locator(`[data-species="${id}"]`).click();
@@ -167,10 +174,32 @@ async function preview(browser){
   await p.locator('.scene').screenshot({path:`${dir}/preview.png`,animations:'disabled'});
   await c.close();
 }
+async function cadence(browser){
+  const c=await browser.newContext({viewport:desktop});
+  try {
+    const p=await c.newPage();
+    await p.goto(url);
+    await p.waitForSelector('#app[data-ready=true]');
+    const sample=await p.evaluate(()=>new Promise((resolve,reject)=>{
+      const app=document.querySelector('#app'),points=[];
+      const timer=setTimeout(()=>{observer.disconnect();reject(new Error('Animation sample timed out'));},11000);
+      const observer=new MutationObserver(()=>{
+        points.push({count:Number(app.dataset.renderCount),time:performance.now()});
+        if(points.length<6)return;
+        observer.disconnect();clearTimeout(timer);
+        const first=points[0],last=points.at(-1);
+        resolve({frames:last.count-first.count,seconds:(last.time-first.time)/1000});
+      });
+      observer.observe(app,{attributes:true,attributeFilter:['data-render-count']});
+    }));
+    assert.ok(sample.frames/sample.seconds>20,'The desktop landscape should sustain at least 20 fps in Chromium CI');
+    console.log('BOTANY_CADENCE',JSON.stringify({profile:prefix,fps:+(sample.frames/sample.seconds).toFixed(1),...sample}));
+  } finally {await c.close();}
+}
 (async()=>{
   if(capture)await fs.mkdir(dir,{recursive:true});
   const browser=await chromium.launch({executablePath:process.env.FOREST_CHROMIUM || undefined});
-  try{await desktopFlow(browser);await phone(browser);if(capture&&!before)await preview(browser);}
+  try{await desktopFlow(browser);await phone(browser);await cadence(browser);if(capture&&!before)await preview(browser);}
   finally{await browser.close();}
   console.log(`REFINEMENT ${prefix} passed · desktop 1440 × 900 and mobile 390 × 844`);
 })().catch(err=>{console.error(err);process.exitCode=1;});
