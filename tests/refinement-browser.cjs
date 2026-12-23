@@ -48,11 +48,13 @@ async function desktopFlow(browser){
   await day(p,'2024-11-18');
   await p.locator('#lens-toggle').click();
   await p.waitForLoadState('networkidle');
+  await p.waitForTimeout(300);
   await shot(p,'03-field-lens');
   for(const [id,name] of [[1,'Erica plukenetii'],[2,'Elegia capensis']]){
     await p.locator(`[data-species="${id}"]`).click();
     assert.equal(await p.locator('#species-latin').textContent(),name);
     await p.waitForLoadState('networkidle');
+    await p.waitForTimeout(160);
     if(!before)await shot(p,id===1?'08-field-lens-heath':'09-field-lens-restio');
   }
   await p.locator('#lens-toggle').click();
@@ -89,7 +91,7 @@ async function desktopFlow(browser){
     await p.keyboard.press('Home');
     await p.keyboard.press('ArrowRight');
     assert.match(await p.locator('#wide-trend-readout').textContent(),/2023/);
-    await shot(p,'10-expanded-chart');
+    if(capture)await p.locator('#chart-dialog').screenshot({path:`${dir}/after-10-expanded-chart.jpg`,type:'jpeg',quality:90});
     await p.keyboard.press('Escape');
     assert.equal(await p.locator('#chart-dialog').isVisible(),false);
     await p.locator('#environment-definitions summary').click();
@@ -97,8 +99,7 @@ async function desktopFlow(browser){
     await p.locator('#environment-definitions summary').click();
   }
   if(capture){
-    await p.locator('#trend-detail').scrollIntoViewIfNeeded();
-    await p.screenshot({path:`${dir}/${prefix}-05-scientific-chart.jpg`,type:'jpeg',quality:90,fullPage:true});
+    await p.locator('#trend-detail').screenshot({path:`${dir}/${prefix}-05-scientific-chart.jpg`,type:'jpeg',quality:90});
   }
   await day(p,'2023-07-31');
   await p.locator('#scenario').selectOption('extended-dry');

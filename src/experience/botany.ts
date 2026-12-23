@@ -91,7 +91,6 @@ function shrub(c:CanvasRenderingContext2D,p:Plant,x:number,y:number,scale:number
   if(h<3.5)return;
   c.save();
   c.globalAlpha=opacity;
-  c.drawImage(shadow,x-scale*.25,y-scale*.045,scale*.54,scale*.103);
   c.translate(x,y);
   const lean=p.lean+gust*.06;
   const twig=p.type!==0;
@@ -144,6 +143,29 @@ function shrub(c:CanvasRenderingContext2D,p:Plant,x:number,y:number,scale:number
   c.restore();
 }
 
+const smallPlants=new WeakMap<Plant,{key:string;canvas:HTMLCanvasElement}>();
+const referenceSize=66, atlasX=47,atlasY=86;
+function paintSmallPlant(c:CanvasRenderingContext2D,p:Plant,x:number,y:number,scale:number,day:number,growth:number,
+  drying:number,wind:number,time:number,atlas:Atlas,low:boolean,opacity:number,grade:number){
+  const progress=Math.round(growth*24),dry=Math.round(drying*10),key=`${day}:${progress}:${dry}:${grade}:${!!atlas}:${low}`;
+  let sprite=smallPlants.get(p);
+  if(sprite?.key!==key){
+    const bitmap=sprite?.canvas??document.createElement('canvas');
+    bitmap.width=94;bitmap.height=94;
+    const brush=bitmap.getContext('2d')!;
+    shrub(brush,p,atlasX,atlasY,referenceSize,day,progress/24,dry/10,0,0,atlas,low,1);
+    sprite={key,canvas:bitmap};
+    smallPlants.set(p,sprite);
+  }
+  c.save();
+  c.translate(x,y);
+  c.rotate(Math.sin(time+p.phase*13)*wind*.036);
+  c.globalAlpha=opacity;
+  const ratio=scale/referenceSize;
+  c.drawImage(sprite.canvas,-atlasX*ratio,-atlasY*ratio,sprite.canvas.width*ratio,sprite.canvas.height*ratio);
+  c.restore();
+}
+
 export function paintBotany(c:CanvasRenderingContext2D,ground:Ground,w:number,h:number,day:number,frame:Frame|null,
   amounts:Float32Array|undefined,wind:number,time:number,low:boolean,grades:CanvasImageSource[],
   excluded?:{x:number;root:number;width:number;height:number}){
@@ -162,6 +184,11 @@ export function paintBotany(c:CanvasRenderingContext2D,ground:Ground,w:number,h:
     }
     if(alpha<.04)continue;
     const grade=distance<.28?2:drying>.57?1:0;
-    shrub(c,p,x,y,s,day,modelGrowth,drying,wind,time,grades[grade]??null,low,alpha);
+    c.globalAlpha=alpha;
+    c.drawImage(shadow,x-s*.25,y-s*.045,s*.54,s*.103);
+    c.globalAlpha=1;
+    const atlas=grades[grade]??null;
+    if(s<100)paintSmallPlant(c,p,x,y,s,day,modelGrowth,drying,wind,time,atlas,low,alpha,grade);
+    else shrub(c,p,x,y,s,day,modelGrowth,drying,wind,time,atlas,low,alpha);
   }
 }

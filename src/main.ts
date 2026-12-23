@@ -121,7 +121,8 @@ function renderTimeline(){
   range.style.setProperty('--progress',`${Number(range.value)/Number(range.max)*100}%`);
   range.setAttribute('aria-valuetext',showDate(date));
   const play=byId<HTMLButtonElement>('play');
-  play.innerHTML=icon(playing?'pause':'play');
+  const glyph=playing?'pause':'play';
+  if(play.dataset.icon!==glyph){play.innerHTML=icon(glyph);play.dataset.icon=glyph;}
   play.title=playing?'Pause timeline':'Play timeline';
   play.setAttribute('aria-label',play.title);
   if(frame){

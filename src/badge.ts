@@ -2,7 +2,7 @@ const site = 'https://advent-of-slop.quesma.com';
 
 const css = `
   nav {
-    position: fixed;
+    position: absolute;
     top: 0;
     right: 0;
     z-index: 2147483647;
