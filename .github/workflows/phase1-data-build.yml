@@ -1,0 +1,55 @@
+name: Acquire and validate the Jonkershoek foundation
+on:
+  push:
+    branches: [phase1-data-build]
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - uses: actions/cache/restore@v4
+        with:
+          path: .forest-cache
+          key: forest-phase1-${{ github.sha }}
+          restore-keys: forest-phase1-
+      - run: python -m pip install -q -r pipeline/requirements.txt
+      - name: Acquire public subsets and derive static assets
+        run: |
+          python -m pipeline build --workers 6 --include-chirps
+      - name: Validate dimensions, coverage and reproducibility
+        if: ${{ hashFiles('pipeline/validate.py') != '' }}
+        run: |
+          python -m unittest discover -s tests -v
+          python -m pipeline verify
+          python -m pipeline build --workers 6 --lock public/data/provenance.json --out "$RUNNER_TEMP/forest-reproduced"
+          diff -r public/data "$RUNNER_TEMP/forest-reproduced"
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .forest-cache
+          key: forest-phase1-${{ github.sha }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+        env:
+          VITE_SITE_URL: https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage
+      - name: Make the compact derived exports available for review
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add public/data
+          git diff --cached --quiet && exit 0
+          git commit -m 'Record the reproducible Jonkershoek data snapshot'
+          git push origin HEAD:phase1-data-build
