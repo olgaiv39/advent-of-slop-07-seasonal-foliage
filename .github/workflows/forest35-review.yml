@@ -1,0 +1,86 @@
+name: Review botanical and scientific refinements
+on:
+  push:
+    branches: [botanical-refinement-review]
+permissions:
+  contents: write
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      SITE: https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage/
+      VITE_SITE_URL: https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - run: pip install -q -r pipeline/requirements.txt Pillow==11.3.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: python -m pipeline verify
+      - run: python -m unittest discover -s tests -v
+      - run: pnpm test:model
+      - name: Capture the deployed baseline, compare captures and exercise the build
+        run: |
+          npm install --prefix "$RUNNER_TEMP/forest-browser" --no-save playwright@1.58.2
+          export FOREST_PLAYWRIGHT="$RUNNER_TEMP/forest-browser/node_modules/playwright"
+          if command -v google-chrome > /dev/null; then
+            export FOREST_CHROMIUM="$(command -v google-chrome)"
+          else
+            "$RUNNER_TEMP/forest-browser/node_modules/.bin/playwright" install chromium
+          fi
+          rm -rf qa-output qa-transfer
+          FOREST_CAPTURE=1 FOREST_BEFORE=1 node tests/refinement-browser.cjs "$SITE"
+          mkdir -p "$RUNNER_TEMP/forest-www/advent-of-slop-07-seasonal-foliage"
+          cp -a dist/. "$RUNNER_TEMP/forest-www/advent-of-slop-07-seasonal-foliage/"
+          python -m http.server 4173 --bind 127.0.0.1 --directory "$RUNNER_TEMP/forest-www" > "$RUNNER_TEMP/forest-server.log" 2>&1 &
+          trap 'kill $!' EXIT
+          curl --retry 5 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4173/advent-of-slop-07-seasonal-foliage/ -o /dev/null
+          FOREST_CAPTURE=1 node tests/refinement-browser.cjs
+          node tests/experience-browser.cjs
+      - name: Save captures for inspection
+        if: always()
+        run: |
+          if ! compgen -G "qa-output/*.jpg" > /dev/null; then exit 0; fi
+          python - <<'PY'
+          from PIL import Image, ImageOps, ImageDraw
+          from pathlib import Path
+          root=Path('qa-output')
+          names=['01-opening','02-foreground','03-field-lens','04-environment-comparison','05-scientific-chart','06-sensor-placement','07-mobile']
+          contact=Image.new('RGB',(960,300*len(names)),'#eee8d7')
+          text=ImageDraw.Draw(contact)
+          for row,name in enumerate(names):
+              for col,side in enumerate(('before','after')):
+                  file=root/f'{side}-{name}.jpg'
+                  if not file.exists(): continue
+                  shot=ImageOps.contain(Image.open(file).convert('RGB'),(470,270))
+                  contact.paste(shot,(col*480+(480-shot.width)//2,row*300+6))
+                  text.text((col*480+14,row*300+281),side+' '+name, fill='#28372b')
+          contact.save(root/'comparison-sheet.jpg',quality=84,optimize=True)
+          preview=root/'preview.png'
+          if preview.exists():
+              image=Image.open(preview).convert('RGB')
+              assert image.size==(1200,630)
+              image.save(preview,optimize=True)
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A qa-output
+          git diff --cached --quiet && exit 0
+          git commit -m 'Capture the botanical and scientific refinement in Chromium'
+          git push origin HEAD:botanical-refinement-review
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always()
+        with:
+          name: Botanical refinement - before and after
+          path: qa-output/*
+          retention-days: 30
