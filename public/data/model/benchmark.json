@@ -1,0 +1,754 @@
+{
+  "schemaVersion": 1,
+  "evidenceType": "synthetic_sensor_experiment",
+  "dates": [
+    "2023-02-15",
+    "2023-07-15",
+    "2024-11-15"
+  ],
+  "seeds": [
+    17011,
+    17204,
+    17397,
+    17590,
+    17783,
+    17976,
+    18169,
+    18362,
+    18555,
+    18748,
+    18941,
+    19134
+  ],
+  "manualExampleCells": [
+    65,
+    30,
+    109,
+    4,
+    137,
+    19,
+    119,
+    72,
+    48,
+    90,
+    35,
+    3,
+    111,
+    12,
+    126,
+    56,
+    105,
+    24,
+    83,
+    141
+  ],
+  "coverageDefinition": "fraction of withheld cell centres within 3 km of at least one active sensor",
+  "gpCoverageDefinition": "empirical fraction of withheld synthetic reference values within posterior mean ±1.96 posterior standard deviations",
+  "summary": "Mean absolute and pooled root mean squared errors on the common holdout per trial, excluding the union of all level-20 sensor plans. All values are dimensionless.",
+  "rows": [
+    {
+      "method": "idw",
+      "strategy": "random",
+      "budget": 1,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.120264,
+      "rmse": 0.149398,
+      "spatialCoverage": 0.041289,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": null
+    },
+    {
+      "method": "idw",
+      "strategy": "random",
+      "budget": 3,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.074917,
+      "rmse": 0.095092,
+      "spatialCoverage": 0.141323,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.027153
+    },
+    {
+      "method": "idw",
+      "strategy": "random",
+      "budget": 5,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.066219,
+      "rmse": 0.086028,
+      "spatialCoverage": 0.242028,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.004532
+    },
+    {
+      "method": "idw",
+      "strategy": "random",
+      "budget": 10,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.059057,
+      "rmse": 0.075969,
+      "spatialCoverage": 0.431353,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.002012
+    },
+    {
+      "method": "idw",
+      "strategy": "random",
+      "budget": 20,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.053226,
+      "rmse": 0.067816,
+      "spatialCoverage": 0.685129,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.000815
+    },
+    {
+      "method": "idw",
+      "strategy": "distributed",
+      "budget": 1,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.091255,
+      "rmse": 0.116053,
+      "spatialCoverage": 0.066801,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": null
+    },
+    {
+      "method": "idw",
+      "strategy": "distributed",
+      "budget": 3,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.0802,
+      "rmse": 0.101086,
+      "spatialCoverage": 0.119168,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.007483
+    },
+    {
+      "method": "idw",
+      "strategy": "distributed",
+      "budget": 5,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.071495,
+      "rmse": 0.090845,
+      "spatialCoverage": 0.169184,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.00512
+    },
+    {
+      "method": "idw",
+      "strategy": "distributed",
+      "budget": 10,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.055074,
+      "rmse": 0.069278,
+      "spatialCoverage": 0.414569,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.004313
+    },
+    {
+      "method": "idw",
+      "strategy": "distributed",
+      "budget": 20,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.049296,
+      "rmse": 0.061886,
+      "spatialCoverage": 0.888218,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.000739
+    },
+    {
+      "method": "idw",
+      "strategy": "uncertainty",
+      "budget": 1,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.093099,
+      "rmse": 0.118047,
+      "spatialCoverage": 0.049345,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": null
+    },
+    {
+      "method": "idw",
+      "strategy": "uncertainty",
+      "budget": 3,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.076416,
+      "rmse": 0.095693,
+      "spatialCoverage": 0.162471,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.011177
+    },
+    {
+      "method": "idw",
+      "strategy": "uncertainty",
+      "budget": 5,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.068627,
+      "rmse": 0.087341,
+      "spatialCoverage": 0.271903,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.004176
+    },
+    {
+      "method": "idw",
+      "strategy": "uncertainty",
+      "budget": 10,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.057948,
+      "rmse": 0.073023,
+      "spatialCoverage": 0.459886,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.002864
+    },
+    {
+      "method": "idw",
+      "strategy": "uncertainty",
+      "budget": 20,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.049515,
+      "rmse": 0.062577,
+      "spatialCoverage": 0.810339,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.001045
+    },
+    {
+      "method": "idw",
+      "strategy": "manual-example",
+      "budget": 1,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.091255,
+      "rmse": 0.116053,
+      "spatialCoverage": 0.066801,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": null
+    },
+    {
+      "method": "idw",
+      "strategy": "manual-example",
+      "budget": 3,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.076855,
+      "rmse": 0.099387,
+      "spatialCoverage": 0.188318,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.008333
+    },
+    {
+      "method": "idw",
+      "strategy": "manual-example",
+      "budget": 5,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.072125,
+      "rmse": 0.092767,
+      "spatialCoverage": 0.250084,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.00331
+    },
+    {
+      "method": "idw",
+      "strategy": "manual-example",
+      "budget": 10,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.063692,
+      "rmse": 0.080265,
+      "spatialCoverage": 0.434374,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.002501
+    },
+    {
+      "method": "idw",
+      "strategy": "manual-example",
+      "budget": 20,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.051992,
+      "rmse": 0.065233,
+      "spatialCoverage": 0.76905,
+      "meanUncertainty": null,
+      "empirical95Coverage": null,
+      "deltaRmsePerAddedSensor": 0.001503
+    },
+    {
+      "method": "gp",
+      "strategy": "random",
+      "budget": 1,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.07374,
+      "rmse": 0.092071,
+      "spatialCoverage": 0.041289,
+      "meanUncertainty": 0.100514,
+      "empirical95Coverage": 0.971803,
+      "deltaRmsePerAddedSensor": null
+    },
+    {
+      "method": "gp",
+      "strategy": "random",
+      "budget": 3,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.066173,
+      "rmse": 0.083013,
+      "spatialCoverage": 0.141323,
+      "meanUncertainty": 0.091255,
+      "empirical95Coverage": 0.967774,
+      "deltaRmsePerAddedSensor": 0.004529
+    },
+    {
+      "method": "gp",
+      "strategy": "random",
+      "budget": 5,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.060935,
+      "rmse": 0.077109,
+      "spatialCoverage": 0.242028,
+      "meanUncertainty": 0.082328,
+      "empirical95Coverage": 0.955018,
+      "deltaRmsePerAddedSensor": 0.002952
+    },
+    {
+      "method": "gp",
+      "strategy": "random",
+      "budget": 10,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.056161,
+      "rmse": 0.070696,
+      "spatialCoverage": 0.431353,
+      "meanUncertainty": 0.066042,
+      "empirical95Coverage": 0.90903,
+      "deltaRmsePerAddedSensor": 0.001283
+    },
+    {
+      "method": "gp",
+      "strategy": "random",
+      "budget": 20,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.048706,
+      "rmse": 0.061743,
+      "spatialCoverage": 0.685129,
+      "meanUncertainty": 0.046391,
+      "empirical95Coverage": 0.826116,
+      "deltaRmsePerAddedSensor": 0.000895
+    },
+    {
+      "method": "gp",
+      "strategy": "distributed",
+      "budget": 1,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.075696,
+      "rmse": 0.094515,
+      "spatialCoverage": 0.066801,
+      "meanUncertainty": 0.097084,
+      "empirical95Coverage": 0.959047,
+      "deltaRmsePerAddedSensor": null
+    },
+    {
+      "method": "gp",
+      "strategy": "distributed",
+      "budget": 3,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.072981,
+      "rmse": 0.091347,
+      "spatialCoverage": 0.119168,
+      "meanUncertainty": 0.092825,
+      "empirical95Coverage": 0.953676,
+      "deltaRmsePerAddedSensor": 0.001584
+    },
+    {
+      "method": "gp",
+      "strategy": "distributed",
+      "budget": 5,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.068669,
+      "rmse": 0.086928,
+      "spatialCoverage": 0.169184,
+      "meanUncertainty": 0.08835,
+      "empirical95Coverage": 0.954683,
+      "deltaRmsePerAddedSensor": 0.002209
+    },
+    {
+      "method": "gp",
+      "strategy": "distributed",
+      "budget": 10,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.053666,
+      "rmse": 0.067378,
+      "spatialCoverage": 0.414569,
+      "meanUncertainty": 0.066219,
+      "empirical95Coverage": 0.928164,
+      "deltaRmsePerAddedSensor": 0.00391
+    },
+    {
+      "method": "gp",
+      "strategy": "distributed",
+      "budget": 20,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.042874,
+      "rmse": 0.055325,
+      "spatialCoverage": 0.888218,
+      "meanUncertainty": 0.036576,
+      "empirical95Coverage": 0.80094,
+      "deltaRmsePerAddedSensor": 0.001205
+    },
+    {
+      "method": "gp",
+      "strategy": "uncertainty",
+      "budget": 1,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.076277,
+      "rmse": 0.095409,
+      "spatialCoverage": 0.049345,
+      "meanUncertainty": 0.099001,
+      "empirical95Coverage": 0.959718,
+      "deltaRmsePerAddedSensor": null
+    },
+    {
+      "method": "gp",
+      "strategy": "uncertainty",
+      "budget": 3,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.071823,
+      "rmse": 0.090213,
+      "spatialCoverage": 0.162471,
+      "meanUncertainty": 0.087428,
+      "empirical95Coverage": 0.937899,
+      "deltaRmsePerAddedSensor": 0.002598
+    },
+    {
+      "method": "gp",
+      "strategy": "uncertainty",
+      "budget": 5,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.064616,
+      "rmse": 0.081394,
+      "spatialCoverage": 0.271903,
+      "meanUncertainty": 0.077517,
+      "empirical95Coverage": 0.928499,
+      "deltaRmsePerAddedSensor": 0.004409
+    },
+    {
+      "method": "gp",
+      "strategy": "uncertainty",
+      "budget": 10,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.054381,
+      "rmse": 0.068882,
+      "spatialCoverage": 0.459886,
+      "meanUncertainty": 0.061315,
+      "empirical95Coverage": 0.908694,
+      "deltaRmsePerAddedSensor": 0.002502
+    },
+    {
+      "method": "gp",
+      "strategy": "uncertainty",
+      "budget": 20,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.043788,
+      "rmse": 0.056205,
+      "spatialCoverage": 0.810339,
+      "meanUncertainty": 0.038159,
+      "empirical95Coverage": 0.819067,
+      "deltaRmsePerAddedSensor": 0.001268
+    },
+    {
+      "method": "gp",
+      "strategy": "manual-example",
+      "budget": 1,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.075696,
+      "rmse": 0.094515,
+      "spatialCoverage": 0.066801,
+      "meanUncertainty": 0.097084,
+      "empirical95Coverage": 0.959047,
+      "deltaRmsePerAddedSensor": null
+    },
+    {
+      "method": "gp",
+      "strategy": "manual-example",
+      "budget": 3,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.071399,
+      "rmse": 0.089347,
+      "spatialCoverage": 0.188318,
+      "meanUncertainty": 0.087232,
+      "empirical95Coverage": 0.950655,
+      "deltaRmsePerAddedSensor": 0.002584
+    },
+    {
+      "method": "gp",
+      "strategy": "manual-example",
+      "budget": 5,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.067826,
+      "rmse": 0.086253,
+      "spatialCoverage": 0.250084,
+      "meanUncertainty": 0.08101,
+      "empirical95Coverage": 0.940584,
+      "deltaRmsePerAddedSensor": 0.001547
+    },
+    {
+      "method": "gp",
+      "strategy": "manual-example",
+      "budget": 10,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.060546,
+      "rmse": 0.076982,
+      "spatialCoverage": 0.434374,
+      "meanUncertainty": 0.064404,
+      "empirical95Coverage": 0.899966,
+      "deltaRmsePerAddedSensor": 0.001854
+    },
+    {
+      "method": "gp",
+      "strategy": "manual-example",
+      "budget": 20,
+      "replicates": 36,
+      "totalWithheld": 2979,
+      "mae": 0.045638,
+      "rmse": 0.057367,
+      "spatialCoverage": 0.76905,
+      "meanUncertainty": 0.040972,
+      "empirical95Coverage": 0.822424,
+      "deltaRmsePerAddedSensor": 0.001962
+    }
+  ],
+  "competitive": [
+    {
+      "method": "idw",
+      "budget": 1,
+      "outright": {
+        "random": 8,
+        "distributed": 0,
+        "uncertainty": 14,
+        "manual-example": 0
+      },
+      "ties": 14
+    },
+    {
+      "method": "gp",
+      "budget": 1,
+      "outright": {
+        "random": 17,
+        "distributed": 0,
+        "uncertainty": 10,
+        "manual-example": 0
+      },
+      "ties": 9
+    },
+    {
+      "method": "idw",
+      "budget": 3,
+      "outright": {
+        "random": 8,
+        "distributed": 7,
+        "uncertainty": 10,
+        "manual-example": 11
+      },
+      "ties": 0
+    },
+    {
+      "method": "gp",
+      "budget": 3,
+      "outright": {
+        "random": 18,
+        "distributed": 5,
+        "uncertainty": 8,
+        "manual-example": 5
+      },
+      "ties": 0
+    },
+    {
+      "method": "idw",
+      "budget": 5,
+      "outright": {
+        "random": 9,
+        "distributed": 9,
+        "uncertainty": 14,
+        "manual-example": 4
+      },
+      "ties": 0
+    },
+    {
+      "method": "gp",
+      "budget": 5,
+      "outright": {
+        "random": 16,
+        "distributed": 2,
+        "uncertainty": 14,
+        "manual-example": 4
+      },
+      "ties": 0
+    },
+    {
+      "method": "idw",
+      "budget": 10,
+      "outright": {
+        "random": 5,
+        "distributed": 19,
+        "uncertainty": 9,
+        "manual-example": 3
+      },
+      "ties": 0
+    },
+    {
+      "method": "gp",
+      "budget": 10,
+      "outright": {
+        "random": 0,
+        "distributed": 14,
+        "uncertainty": 12,
+        "manual-example": 10
+      },
+      "ties": 0
+    },
+    {
+      "method": "idw",
+      "budget": 20,
+      "outright": {
+        "random": 0,
+        "distributed": 9,
+        "uncertainty": 16,
+        "manual-example": 11
+      },
+      "ties": 0
+    },
+    {
+      "method": "gp",
+      "budget": 20,
+      "outright": {
+        "random": 0,
+        "distributed": 14,
+        "uncertainty": 11,
+        "manual-example": 11
+      },
+      "ties": 0
+    }
+  ],
+  "scenarioTrials": [
+    {
+      "scenario": "extended-dry",
+      "date": "2023-07-31",
+      "historicalMean": 0.876201,
+      "counterfactualMean": 0.737292,
+      "delta": -0.138909,
+      "historicalUncertainty": 0.258434,
+      "counterfactualUncertainty": 0.36915
+    },
+    {
+      "scenario": "delayed-rain",
+      "date": "2023-05-05",
+      "historicalMean": 0.547441,
+      "counterfactualMean": 0.462204,
+      "delta": -0.085237,
+      "historicalUncertainty": 0.163204,
+      "counterfactualUncertainty": 0.286107
+    },
+    {
+      "scenario": "wet-season",
+      "date": "2023-07-31",
+      "historicalMean": 0.876201,
+      "counterfactualMean": 0.901686,
+      "delta": 0.025485,
+      "historicalUncertainty": 0.258434,
+      "counterfactualUncertainty": 0.36915
+    },
+    {
+      "scenario": "higher-drying",
+      "date": "2023-03-31",
+      "historicalMean": 0.612392,
+      "counterfactualMean": 0.57187,
+      "delta": -0.040522,
+      "historicalUncertainty": 0.227119,
+      "counterfactualUncertainty": 0.439763
+    }
+  ],
+  "historicalExtent": [
+    {
+      "date": "2023-02-15",
+      "minMoisture": 0.159904,
+      "maxMoisture": 0.245174,
+      "meanMoisture": 0.203294,
+      "meanUncertainty": 0.219719,
+      "meanMaturedNDVI": 0.50811
+    },
+    {
+      "date": "2023-07-15",
+      "minMoisture": 0.783937,
+      "maxMoisture": 0.88978,
+      "meanMoisture": 0.830732,
+      "meanUncertainty": 0.231423,
+      "meanMaturedNDVI": 0.621209
+    },
+    {
+      "date": "2024-11-15",
+      "minMoisture": 0.358141,
+      "maxMoisture": 0.474698,
+      "meanMoisture": 0.416163,
+      "meanUncertainty": 0.201902,
+      "meanMaturedNDVI": 0.529609
+    }
+  ],
+  "growthSeparation": {
+    "start": "2024-01-05",
+    "end": "2024-01-26",
+    "startNdvi": 0.52293,
+    "endNdvi": 0.52293,
+    "startMoisture": 0.21369,
+    "endMoisture": 0.148211
+  }
+}
