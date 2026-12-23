@@ -1,0 +1,39 @@
+name: Check field workbook and rainfall mirrors
+on:
+  push:
+    branches: [phase1-data-check]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache@v4
+        with:
+          path: .forest-cache/Globe-LFMC-2.0.xlsx
+          key: forest-globe-lfmc-45049786
+      - run: |
+          mkdir -p .forest-cache
+          test -s .forest-cache/Globe-LFMC-2.0.xlsx || curl -fLsS --retry 2 https://ndownloader.figshare.com/files/45049786 -o .forest-cache/Globe-LFMC-2.0.xlsx
+          python3 -m pip install -q openpyxl==3.1.5
+          python3 - <<'PY'
+          import openpyxl
+          w=openpyxl.load_workbook('.forest-cache/Globe-LFMC-2.0.xlsx',read_only=True,data_only=True)
+          print(w.sheetnames)
+          for sheet in w:
+              print(sheet.title,sheet.max_row,sheet.max_column)
+              for row in list(sheet.iter_rows(max_row=2,values_only=True)):
+                  print(tuple(o for o in row if o is not None)[:25])
+          PY
+      - run: |
+          python3 - <<'PY'
+          import urllib.request as r,urllib.parse as p
+          servers=['https://coastwatch.pfeg.noaa.gov','https://upwell.pfeg.noaa.gov']
+          query=p.quote('precip[(2025-12-30T00:00:00Z):1:(2025-12-31T00:00:00Z)][(-34.075):1:(-33.925)][(18.975):1:(19.125)]','[],():')
+          urls=[s+'/erddap/griddap/chirps20GlobalDailyP05.csv?'+query for s in servers]
+          urls.append('https://climateserv.servirglobal.net/chirps/getParameterTypes/')
+          for u in urls:
+              try:
+                  with r.urlopen(u,timeout=12) as result: print(result.status,result.url,result.read(400))
+              except Exception as e: print(u,type(e).__name__,e)
+          PY
