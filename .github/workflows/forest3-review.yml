@@ -40,6 +40,7 @@ jobs:
           else
             "$RUNNER_TEMP/forest-browser/node_modules/.bin/playwright" install chromium
           fi
+          rm -rf qa-output qa-transfer
           mkdir -p "$RUNNER_TEMP/forest-www/advent-of-slop-07-seasonal-foliage"
           cp -a dist/. "$RUNNER_TEMP/forest-www/advent-of-slop-07-seasonal-foliage/"
           python -m http.server 4173 --bind 127.0.0.1 --directory "$RUNNER_TEMP/forest-www" > "$RUNNER_TEMP/forest-server.log" 2>&1 &

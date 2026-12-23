@@ -2,7 +2,7 @@ import './experience/style.css';
 import { createSensorExperiment, createSimulation, loadModelAssets, sensorBudgets } from './model/index.js';
 import type { Frame, Method, ScenarioId, SensorBudget, Simulation, Strategy } from './model/index.js';
 import { createAmbience } from './experience/ambience.js';
-import { copy, layerInfo, layerValues, location, methods, modes, scenarioNames, season, shortDate, showDate, species, strategies, value } from './experience/copy.js';
+import { copy, layerInfo, layerValues, methods, modes, scenarioNames, season, shortDate, showDate, species, strategies, value } from './experience/copy.js';
 import type { Layer, Mode } from './experience/copy.js';
 import { bloomCaption, createLandscape } from './experience/landscape.js';
 import { layout } from './experience/layout.js';
@@ -27,11 +27,13 @@ const status=byId('app-status');
 type Session=ReturnType<typeof createSensorExperiment>;
 type View=ReturnType<typeof mapView>;
 type State={date:string;scenario:ScenarioId;speed:number;low:boolean;volume:number;sensors:number[];budget:SensorBudget;method:Method;cell:number;layer:Layer};
+let resumed=false;
 const defaults:State={date:openingDate,scenario:'historical',speed:1,low:false,volume:.30,sensors:[],budget:5,method:'gp',cell:65,layer:'moisture'};
 function restore():State {
   try {
     const saved=JSON.parse(localStorage.getItem(storeKey)??'null') as Partial<State>|null;
     if(!saved)return {...defaults};
+    resumed=true;
     const date=typeof saved.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(saved.date)&&dateNum(saved.date)>=start&&dateNum(saved.date)<=end&&iso(dateNum(saved.date))===saved.date?saved.date:openingDate;
     const budget=saved.budget&&sensorBudgets.includes(saved.budget)?saved.budget:defaults.budget;
     const sensors=Array.isArray(saved.sensors)?[...new Set(saved.sensors.filter(n=>Number.isInteger(n)&&n>=0&&n<144))].slice(0,budget):[];
@@ -48,14 +50,16 @@ function save(){try{localStorage.setItem(storeKey,JSON.stringify(state));}catch{
 function select(id:string,text:string|number){byId<HTMLSelectElement>(id).value=String(text);}
 function pressed(id:string,on:boolean){byId(id).setAttribute('aria-pressed',String(on));}
 function announce(message:string){status.textContent=message;}
-let mode:Mode='observe',playing=!motion.matches,quiet=false,sound=false;
+let mode:Mode='observe',playing=!motion.matches&&!resumed,quiet=false,sound=false;
 let lens:number|null=null,sync=false,sensorViewUncertainty=false;
 let moving=false,moveFrom:number|null=null, strategy:'manual'|Strategy='manual',competing:''|Strategy='';
 let simulation:Simulation, input:Awaited<ReturnType<typeof loadModelAssets>>, frame:Frame;
 let relief:HTMLCanvasElement,envMap:View,historicalMap:View,sensorMap:View,otherSensors:View;
 let experiment:Session,experimentFrame='',sensorDirty=true,ready=false;
 let lastReconstruction:ReturnType<Session['reconstruct']>;
-let sensorVisualKey='', otherPlan:number[]=[];
+let sensorMethod:Method|undefined;
+let sensorScore:ReturnType<Session['evaluate']>;
+let peer:{key:string; results:ReturnType<Session['reconstruct']>; plan:number[]}|null=null;
 let lastTick=performance.now(),carry=0;
 let readback=0;
 const dialog=byId<HTMLDialogElement>('model-dialog');
@@ -94,6 +98,12 @@ function seenFrame(){
 function renderTimeline(){
   const date=state.date,year=epochYear(date),jan=Date.UTC(year,0,1);
   byId('active-season').textContent=season(date);
+  const month=Number(date.slice(5,7));
+  const quarter=month===12?12:month>=9?9:month>=6?6:month>=3?3:1;
+  document.querySelectorAll<HTMLButtonElement>('[data-month]').forEach(btn=>{
+    if(Number(btn.dataset.month)===quarter)btn.setAttribute('aria-current','date');
+    else btn.removeAttribute('aria-current');
+  });
   const el=byId<HTMLTimeElement>('active-date');
   el.dateTime=date;el.textContent=showDate(date);
   select('year',year);select('speed',state.speed);
@@ -139,15 +149,25 @@ function coordinates(cell:number){
 function compareDate(frame:Frame){
   const y=epochYear(frame.date);
   const first=Math.max(start,dateNum(frame.date)-50*dayMs);
-  const last=Math.min(end,dateNum(frame.date)+2*dayMs);
-  const samples:Frame[]=[];
-  for(let n=first;n<=last;n+=2*dayMs)samples.push(simulation.at(iso(n),state.scenario));
+  const last=dateNum(frame.date), key=frame.date+':'+frame.scenario;
+  if(chartSamples?.key!==key){
+    const rows:Frame[]=[];
+    for(let n=first;n<=last;n+=2*dayMs)rows.push(simulation.at(iso(n),state.scenario));
+    chartSamples={key,rows};
+  }
+  const samples=chartSamples.rows;
   const chart=byId<HTMLCanvasElement>('trend');
   chart.setAttribute('aria-label',`Cell trend from ${shortDate.format(first)} to ${shortDate.format(last)} ${y}. Teal is simulated moisture. Olive is optical greenness.`);
   trend(chart,[{values:samples.map(a=>a.moisture[state.cell]!),colour:'#418181',min:0,max:1},
     {values:samples.map(a=>a.ndvi[state.cell]!),colour:'#818650',min:0,max:1}]);
 }
 let trendKey='';
+let chartSamples:{key:string; rows:Frame[]}|null=null;
+let historicalFrame:Frame|undefined;
+function sameDateHistory(){
+  if(historicalFrame?.date!==frame.date)historicalFrame=simulation.at(frame.date,'historical');
+  return historicalFrame;
+}
 function paintTrend(){
   const detail=byId<HTMLDetailsElement>('trend-detail');
   if(!detail.open||!ready||mode!=='beneath')return;
@@ -172,7 +192,7 @@ function paintEnvironment(){
   select('scenario',state.scenario);select('layer',state.layer);
   byId('scenario-note').hidden=state.scenario==='historical';
   paintLegend('environment-legend',l.palette,l.min,l.max,l.unit,l.name);
-  const original=sync?simulation.at(frame.date,'historical'):null;
+  const original=sync?sameDateHistory():null;
   if(original)historicalMap.update({...opts,values:layerValues(original,state.layer)});
   const origin=l.regional?`${copy.region} ${l.origin}.`:l.origin;
   const modified=frame.environment.forcingKind==='counterfactual'&&['rain','vpd'].includes(state.layer);
@@ -261,37 +281,41 @@ function paintSensors() {
     byId('sensor-map').append(sensorMap.root);byId('sensor-compare').append(otherSensors.root);
   }
   const uncertainty=sensorViewUncertainty&&state.method==='gp';
-  const displayKey=`${experimentFrame}:${state.method}:${uncertainty}:${competing}:${state.budget}`;
-  const detail=byId<HTMLDetailsElement>('benefit');
-  let peerOpts:{values:Float32Array;range:readonly [number,number];palette:string;active:number}|null=null;
-  if(sensorDirty||sensorVisualKey!==displayKey) {
+  const scoresUpdated=sensorDirty||state.method!==sensorMethod;
+  if(scoresUpdated) {
     lastReconstruction=experiment.reconstruct(state.method);
-    const score=experiment.evaluate(state.method);
-    const pct=score.spatialCoverage===null?'—':`${Math.round(score.spatialCoverage*100)}%`;
+    sensorScore=experiment.evaluate(state.method);
+    const pct=sensorScore.spatialCoverage===null?'—':`${Math.round(sensorScore.spatialCoverage*100)}%`;
     byId('metrics').innerHTML=`
       <div class="metric-head"><strong>${state.budget-state.sensors.length}</strong><span>of ${state.budget} sensors available</span></div>
       <dl class="metric-list">
         <div><dt>Coverage within 3 km</dt><dd>${pct}</dd></div>
-        <div><dt>Withheld MAE</dt><dd>${value(score.mae,3)}</dd></div>
-        <div><dt>Withheld RMSE</dt><dd>${value(score.rmse,3)}</dd></div>
-        <div><dt>Mean GP spread</dt><dd>${value(score.meanUncertainty,3)}</dd></div>
+        <div><dt>Withheld MAE</dt><dd>${value(sensorScore.mae,3)}</dd></div>
+        <div><dt>Withheld RMSE</dt><dd>${value(sensorScore.rmse,3)}</dd></div>
+        <div><dt>Mean GP spread</dt><dd>${value(sensorScore.meanUncertainty,3)}</dd></div>
       </dl>`;
-    if(competing){
-      const what=session();otherPlan=what.autoPlace(competing).map(r=>r.cell);
-      const result=what.reconstruct(state.method),scores=trials(state.sensors,otherPlan);
-      peerOpts={values:uncertainty?result.std!:result.estimate,
-        palette:uncertainty?'uncertainty':'water',range:uncertainty?[0,.14]:[0,1],active:state.cell};
-      byId('sensor-compare-label').textContent=strategies[competing];
-      byId('comparison-metrics').textContent=`Same ${scores.count} withheld cells. Your RMSE ${value(scores.a.rmse,3)} · ${strategies[competing]} ${value(scores.b.rmse,3)}.`;
-    }
-    sensorDirty=false;sensorVisualKey=displayKey;
-    if(detail.open)benefit();
+    sensorDirty=false;sensorMethod=state.method;
+    benefit();
   }
   const palette=uncertainty?'uncertainty':'water';
   const range:readonly [number,number]=uncertainty?[0,.14]:[0,1];
   const values=uncertainty?lastReconstruction.std!:lastReconstruction.estimate;
   sensorMap.update({values,range,palette,active:state.cell},state.sensors,moveFrom);
-  if(peerOpts)otherSensors.update(peerOpts,otherPlan);
+  if(competing) {
+    const key=`${experimentFrame}:${competing}:${state.budget}:${state.method}`;
+    const different=peer?.key!==key;
+    if(different){
+      const what=session(),plan=what.autoPlace(competing).map(r=>r.cell);
+      peer={key,plan,results:what.reconstruct(state.method)};
+    }
+    const {plan,results}=peer!;
+    if(different||scoresUpdated) {
+      const scores=trials(state.sensors,plan);
+      byId('sensor-compare-label').textContent=strategies[competing];
+      byId('comparison-metrics').textContent=`Same ${scores.count} withheld cells. Your RMSE ${value(scores.a.rmse,3)} · ${strategies[competing]} ${value(scores.b.rmse,3)}.`;
+    }
+    otherSensors.update({values:uncertainty?results.std!:results.estimate,range,palette,active:state.cell},plan);
+  }
   byId('sensor-compare-pane').hidden=!competing;
   byId('sensor-maps').classList.toggle('paired',!!competing);
   byId('comparison-metrics').hidden=!competing;
@@ -331,7 +355,7 @@ function report(){
   if(!ready||!experiment)return;
   const c=document.createElement('canvas');
   c.width=1600;c.height=1100;
-  const ctx=c.getContext('2d')!, score=experiment.evaluate(state.method);
+  const ctx=c.getContext('2d')!, score=sensorScore;
   ctx.fillStyle='#eee8d7';ctx.fillRect(0,0,c.width,c.height);
   ctx.fillStyle='#273729';ctx.fillRect(0,0,1600,285);
   ctx.fillStyle='#e2d4a3';ctx.font='23px system-ui';ctx.fillText('JONKERSHOEK   /   SYNTHETIC FIELD EXPERIMENT',85,84);
@@ -481,7 +505,7 @@ async function startExperience() {
     announce(copy.loading);
     input=await loadModelAssets(new URL('./data/',document.baseURI));
     simulation=createSimulation(input.assets,input.coefficients);
-    relief=makeRelief(simulation.grid,simulation.topography());
+    relief=makeRelief(input.assets.terrain);
     ready=true;app.dataset.ready='true';
     announce('The landscape is ready.');
     render();

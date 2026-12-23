@@ -1,7 +1,8 @@
-import type { Grid, Simulation } from '../model/index.js';
+import type { Grid } from '../model/index.js';
+import type { Terrain } from '../model/data.js';
+import { northExposure } from '../model/grid.js';
 import { clamp } from '../model/data.js';
 
-type Topography=ReturnType<Simulation['topography']>;
 type MapOptions={values?:ArrayLike<number>;range?:readonly [number,number];palette?:string;active?:number;uniform?:boolean};
 const palettes:Record<string,readonly [string,string,string]>={
   green:['#d4b16a','#819355','#174a37'],water:['#d39b66','#adbb92','#397478'],
@@ -32,21 +33,22 @@ function bilinear(data:Float32Array,x:number,y:number,rows:number,cols:number,mi
   const get=(i:number)=>Number.isFinite(data[i])?data[i]!:missing;
   return average(average(get(a),get(b),xx-xi),average(get(c),get(d),xx-xi),yy-yi);
 }
-export function makeRelief(grid:Grid,terrain:Topography) {
+export function makeRelief(terrain:Terrain) {
   const canvas=document.createElement('canvas'),s=384;
   canvas.width=s;canvas.height=s;
-  const [rows,cols]=grid.shape_rows_cols;
+  const [rows,cols]=terrain.grid.shape_rows_cols;
   const ctx=canvas.getContext('2d')!,out=ctx.createImageData(s,s);
-  const alt=terrain.elevation;
+  const alt=Float32Array.from(terrain.elevation_m,n=>n??NaN);
+  const exposure=Float32Array.from(terrain.slope_deg,(n,i)=>northExposure(n,terrain.aspect_deg[i]??null));
   for(let y=0;y<s;y++)for(let x=0;x<s;x++){
     const u=(x+.5)/s*cols-.5,v=(y+.5)/s*rows-.5;
     const elevation=bilinear(alt,u,v,rows,cols,550);
     const se=bilinear(alt,u+.20,v+.20,rows,cols,550);
     const nw=bilinear(alt,u-.20,v-.20,rows,cols,550);
-    const aspect=bilinear(terrain.exposure,u,v,rows,cols,0);
-    const hill=clamp(.97+(se-nw)*.0035,.72,1.30);
+    const aspect=bilinear(exposure,u,v,rows,cols,0);
+    const hill=clamp(.99+(se-nw)*.009,.72,1.28);
     const green=mix('#65744e','#cbb190',clamp((elevation-210)/1400));
-    const contour=Math.abs(elevation%85-42.5)<2.1?.86:1;
+    const contour=Math.abs(elevation%85-42.5)<3.1 ? .84 : 1;
     const rgb=relight(green,hill*contour,aspect);
     const index=(y*s+x)*4;
     out.data[index]=rgb[0]!;out.data[index+1]=rgb[1]!;out.data[index+2]=rgb[2]!;out.data[index+3]=255;
@@ -64,7 +66,7 @@ export function printMap(c:CanvasRenderingContext2D,relief:HTMLCanvasElement,gri
     const n=options.values?.[i];
     const x=left+(i%cols)*width,y=top+Math.floor(i/cols)*height;
     if(Number.isFinite(n)){
-      c.fillStyle=heat(n!,options.palette??'water',options.range?.[0]??0,options.range?.[1]??1,options.uniform?.32:.74);
+      c.fillStyle=heat(n!,options.palette??'water',options.range?.[0]??0,options.range?.[1]??1,options.uniform ? .32 : .68);
       c.fillRect(x,y,width+.2,height+.2);
     }else if(options.values){
       c.fillStyle='#ded1a23b';c.fillRect(x,y,width,height);
@@ -112,7 +114,7 @@ export function mapView(grid:Grid,relief:HTMLCanvasElement,handle:(cell:number)=
       const selected=i===options.active,site=sites.includes(i),row=Math.floor(i/cols)+1,col=i%cols+1;
       b.classList.toggle('selected',selected);b.classList.toggle('sensor',site);b.classList.toggle('moving',i===moving);
       b.classList.toggle('gap',!!options.values&&!Number.isFinite(n));
-      b.style.setProperty('--cell',Number.isFinite(n)?heat(n!,options.palette??'water',options.range?.[0]??0,options.range?.[1]??1,options.uniform?.29:.75):'transparent');
+      b.style.setProperty('--cell',Number.isFinite(n)?heat(n!,options.palette??'water',options.range?.[0]??0,options.range?.[1]??1,options.uniform ? .29 : .65):'transparent');
       b.setAttribute('aria-pressed',String(site||selected));
       b.setAttribute('aria-label',`Cell ${row}, ${col}${site?', sensor':''}${selected?', selected':''}`);
       b.title=`Row ${row}, column ${col}${site?' · sensor':''}`;

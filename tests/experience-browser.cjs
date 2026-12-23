@@ -11,7 +11,9 @@ const targetSizes=[
 const date=(page,day)=>page.locator('#date').fill(day);
 const tab=(page,mode)=>page.locator(`.tabs [data-mode="${mode}"]`).click();
 async function capturePage(page,name) {
-  if(capture)await page.screenshot({path:`${output}/${name}.jpg`,type:'jpeg',quality:90,fullPage:true,animations:'disabled'});
+  if(!capture)return;
+  await page.evaluate(()=>{window.scrollTo(0,0);document.activeElement?.blur();});
+  await page.screenshot({path:`${output}/${name}.jpg`,type:'jpeg',quality:90,fullPage:true,animations:'disabled'});
 }
 async function loadPage(context,reduced=false) {
   const page=await context.newPage(),errors=[];
@@ -81,7 +83,7 @@ async function desktop(browser){
   await page.locator('#year').selectOption('2023');
   await page.locator('button[data-month="06"]').click();
   assert.equal(await page.locator('#active-season').textContent(),'Winter');
-  await date(page,'2023-07-15');
+  await date(page,'2023-07-08');
   await capturePage(page,'02-winter-vegetation');
   await page.locator('#next-season').click();
   assert.equal(await page.locator('#date').inputValue(),'2023-09-01');
@@ -93,6 +95,7 @@ async function desktop(browser){
   await date(page,'2024-11-18');
   await page.locator('#lens-toggle').click();
   assert.equal(await page.locator('#species-latin').textContent(),'Protea repens');
+  await page.waitForLoadState('networkidle');
   await capturePage(page,'04-flowering-close-up');
   await page.locator('[data-species="1"]').click();
   assert.equal(await page.locator('#species-latin').textContent(),'Erica plukenetii');
@@ -158,6 +161,7 @@ async function desktop(browser){
   await cell(40).click();
   await capturePage(page,'07-sensor-placement');
   await page.locator('#benefit summary').click();
+  await page.getByText(/common cells/).waitFor();
   assert.match(await page.locator('#benefit-text').textContent(),/common cells/);
   await page.locator('#compare-strategy').selectOption('uncertainty');
   assert.match(await page.locator('#comparison-metrics').textContent(),/withheld cells/);

@@ -177,8 +177,9 @@ select,input[type=date] {
   padding:1px 0 0;text-transform:uppercase;letter-spacing:.06em;
 }
 .season-labels button:last-child {justify-self:end}
+.season-labels button[aria-current=date] {font-weight:750;color:#263929}
 .season-labels button:hover {color:#192f22;text-decoration:underline}
-.lab {max-width:1510px;margin:0 auto;padding:32px clamp(23px,4.7vw,72px) 34px}
+.lab {animation:paper-enter .28s ease-out;max-width:1510px;margin:0 auto;padding:32px clamp(23px,4.7vw,72px) 34px}
 .lab-heading {
   display:flex;justify-content:space-between;align-items:end;gap:16px;
   padding-bottom:18px;border-bottom:1px solid var(--line);
@@ -352,6 +353,7 @@ select,input[type=date] {
   .terrain-head {font-size:.67rem}
   .map-coordinates {display:none}
 }
+@keyframes paper-enter {from{opacity:.72;transform:translateY(4px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after {scroll-behavior:auto!important;animation-duration:0s!important;transition-duration:0s!important}
 }
