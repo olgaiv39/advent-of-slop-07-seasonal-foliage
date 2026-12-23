@@ -10,8 +10,8 @@ function image(name:string) {
   return img;
 }
 const plate=image('jonkershoek');
-const portraits=species.map(t=>image(t.asset));
-export const artReady=Promise.all([plate,...portraits].map(img=>img.decode().catch(()=>undefined)));
+const portraits:(HTMLImageElement|undefined)[]=[];
+export const artReady=plate.decode().catch(()=>undefined);
 
 type Plant = {x:number;y:number;size:number;type:number;jitter:number;cell:number;whorl:number;directions:number[]};
 const rng=randomSource(5791);
@@ -22,9 +22,9 @@ for(let n=0;n<61;n++){
   plants.push({x,y,type,size:(.024+.072*level**1.25)*(.64+.76*rng()),jitter:rng(),cell:60+Math.min(83,Math.floor(x*12)+12*Math.floor(level*7)),
     whorl:Math.floor(4+rng()*4),directions:Array.from({length:12},()=>rng())});
 }
-plants.push({x:.76,y:1.04,type:0,size:.26,jitter:.24,cell:97,whorl:6,directions:[.32,.81,.56,.14,.95,.25,.49]},
-  {x:.91,y:1.04,type:2,size:.22,jitter:.71,cell:110,whorl:6,directions:[.49,.21,.76,.10,.9,.13,.61]},
-  {x:.6,y:1.051,type:1,size:.19,jitter:.47,cell:102,whorl:6,directions:[.6,.16,.91,.35,.72,.24,.52]});
+plants.push({x:.76,y:1.04,type:0,size:.31,jitter:.24,cell:97,whorl:6,directions:[.32,.81,.56,.14,.95,.25,.49]},
+  {x:.91,y:1.04,type:2,size:.255,jitter:.71,cell:110,whorl:6,directions:[.49,.21,.76,.10,.9,.13,.61]},
+  {x:.6,y:1.051,type:1,size:.22,jitter:.47,cell:102,whorl:6,directions:[.6,.16,.91,.35,.72,.24,.52]});
 plants.sort((a,b)=>a.y-b.y);
 
 const green=['#788851','#87925a','#9a9d60','#6e804d','#a29d65'];
@@ -139,6 +139,10 @@ function grade(c:CanvasRenderingContext2D,w:number,h:number,day:number,rain:numb
   const mist=c.createRadialGradient(w*(.43+.06*Math.sin(time*.06)),h*.54,0,w*.48,h*.56,w*.43);
   mist.addColorStop(0,`rgba(218,228,215,${.038+winter*.09})`);
   mist.addColorStop(1,'rgba(215,225,222,0)');c.fillStyle=mist;c.fillRect(0,h*.23,w,h*.58);
+  const shadeX=w*(.62+.19*Math.sin(time*.039)),shadeY=h*.33;
+  const shade=c.createRadialGradient(shadeX,shadeY,0,shadeX,shadeY,w*.35);
+  shade.addColorStop(0,'#1c342526');shade.addColorStop(1,'#1c342500');
+  c.fillStyle=shade;c.fillRect(0,h*.09,w,h*.57);
   const halo=c.createRadialGradient(w*.85,h*.22,0,w*.85,h*.22,w*.47);
   halo.addColorStop(0,`rgba(248,221,160,${.05+.035*Math.sin(time*.13)})`);halo.addColorStop(1,'#e1cf9d00');
   c.fillStyle=halo;c.fillRect(0,0,w,h*.72);
@@ -189,8 +193,13 @@ function painting(c:CanvasRenderingContext2D,w:number,h:number,date:string,frame
   } else {
     const veil=c.createRadialGradient(w*.69,h*.50,0,w*.69,h*.55,w*.70);
     veil.addColorStop(0,'#28382a45');veil.addColorStop(1,'#151e17b5');c.fillStyle=veil;c.fillRect(0,0,w,h);
-    const specimen=portraits[lens],size=Math.min(h*.60,w*.52);
-    const x=w*(w<h?.58:.76), y=h*(w<h?.93:.91);
+    const growth=amounts?.[97]??.52;
+    const specimen=portraits[lens],size=Math.min(h*.66,w*.54)*(.87+growth*.24);
+    const x=w*(w<h?.58:.76), y=h*(w<h?.99:.96);
+    const footing=c.createRadialGradient(x,y,0,x,y,size*.53);
+    footing.addColorStop(0,'#1a251cdc');footing.addColorStop(1,'#18231800');
+    c.save();c.translate(x,y);c.scale(1,.21);c.translate(-x,-y);
+    c.fillStyle=footing;c.fillRect(x-size*.6,y-size*.6,size*1.2,size*1.2);c.restore();
     if(isImage(specimen)){
       const sway=Math.sin(time*.83)*wind*.027;
       const aspect=specimen.naturalWidth/specimen.naturalHeight;
@@ -250,10 +259,16 @@ export function createLandscape(canvas:HTMLCanvasElement) {
     configure(options:{active:boolean;low:boolean;visible:boolean;lens:number|null}) {
       if(reduced!==options.low){reduced=options.low;size();}
       active=options.active;visible=options.visible;lens=options.lens;dirty=true;
+      if(lens!==null&&!portraits[lens]){
+        const img=image(species[lens]!.asset);
+        portraits[lens]=img;
+        void img.decode().then(()=>{dirty=true;}).catch(()=>undefined);
+      }
     },
     get renderCount(){return rendered;},
     async postcard() {
       await artReady;
+      if(lens!==null)await portraits[lens]?.decode().catch(()=>undefined);
       const out=document.createElement('canvas');
       out.width=2400;out.height=1500;
       const ctx=out.getContext('2d')!;

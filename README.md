@@ -1,6 +1,33 @@
 # The Forest Before the Fire
 
-The environmental data and modelling engine for [Day 7 of Advent of AI Slop](https://advent-of-slop.quesma.com/day/7/) cover the Jonkershoek valley and surrounding mountains in South Africa. Phase 2 ships a browser simulation and a synthetic sensor experiment. [Phase 3 integration guide](PHASE-3.md)
+An interactive mountain fynbos landscape for [Day 7 of Advent of AI Slop](https://advent-of-slop.quesma.com/day/7/). It follows the seasons in Jonkershoek, South Africa, using environmental data from 2021–2025. [Open the landscape](https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage/) · [Scientific browser API](PHASE-3.md)
+
+## The living landscape
+
+**Observe** opens onto a growing, evergreen mountain fynbos landscape. The calendar follows Southern Hemisphere seasons. The timeline can run, pause or jump to any day from 2021 through 2025. The field lens introduces common sugarbush, Plukenet’s heath and horsetail restio. Settings offer an opt-in wind and rain soundscape, volume, and a reduced-effects option. The scene can be photographed as a 2400 × 1500 PNG postcard.
+
+**Beneath the Green** displays eight environmental layers on the study grid. Weather layers show one shared regional value and identify each source’s spatial support. The January 2024 example pairs a daily simulated moisture decline with stable available monthly greenness. Side-by-side views use the same date, grid and scale for the historical replay and selected counterfactual.
+
+**Place the Sensors** lets visitors place, remove and move virtual instruments. Layouts compare on common withheld cells using the same synthetic field, date and seed. It supports budgets of 1, 3, 5, 10 and 20, both GP and IDW reconstruction, and a downloadable 1600 × 1100 PNG report. Date, scenario, sensors and preferences stay in local browser storage.
+
+### Artwork and interpretation
+
+The valley plate and transparent plant specimens were generated with the built-in ImageGen tool and are served locally from `public/art/`. Canvas 2D layers add the moving atmosphere and seeded plant forms. Daily growth potential, vegetation response days, season, cover, available NDVI and atmospheric demand drive the animation. Plant positions stay fixed. Branches, shoots, leaves, buds, flowers and seed heads develop as a botanical illustration. The panoramic view represents the region at an artistic vantage point. Weather imagery, flowering dates and local plant positions are illustrative. The terrain panels use the analysis grid and interpolated relief. [CapeNature, Jonkershoek Nature Reserve](https://www.capenature.co.za/reserves/jonkershoek-nature-reserve) · [SANBI, sugarbush](https://pza.sanbi.org/protea-repens) · [SANBI, Plukenet’s heath](https://pza.sanbi.org/erica-plukenetii) · [SANBI, horsetail restio](https://pza.sanbi.org/elegia-capensis)
+
+<details>
+<summary>ImageGen prompts</summary>
+
+**Valley**
+
+Original environmental plate for The Forest Before the Fire, a premium interactive natural history exhibit. Landscape wide panoramic 3:2 intended for an immersive full viewport and cover cropping. A real-place-inspired view through the steep Jonkershoek valley near Stellenbosch, Western Cape, South Africa. Research-informed Cape Fold mountain form: massive asymmetric buttressed rugged quartzitic sandstone ridges with horizontal tilted striations and vertical incisions, steep crags right at midheight, farther blue grey successive folded ridges through a V-shaped valley opening center, low thin white mist along valley floor, an irregular patch of low indigenous forest in sheltered folds only, predominantly naturally muted short mountain fynbos. Image camera at a rocky shoulder looking into the valley at first low sunlight. Detailed lithographic painterly realism like fine environmental portraiture: believable geological detail, atmospheric depth, subtle matte film grain, light coming obliquely from upper right catching sandstone and far billows, pale muted blue-green sky area first 18% with flat stratocumulus, no visible sun, dark charcoal olive shoulder in lower left, richer moss and dark ochre vegetation in lower third. Bottom approximate 20% can have some grasses rock and low bushes but leave open rocky gaps especially lower right for real-time plants. The main subject is the sculptural mountain wall and valleys, no individual giant plants, no trails or houses. Grand mountain form located near center-right and readable on central crop; left side of valley in deeper shadow for overlaid type later. Wide photographic natural lighting, restrained analog color grading and very rich detail, no glowing fantasy look. No pine forest, savanna, Acacias, wildlife, pine trees, alpine snow, big fjord, lake, roads, people, letters, borders, captions, logos. Illustration only.
+
+**Botanical specimens**
+
+Transparent PNG original natural history botanical cutouts for a fynbos simulation, three separate upright whole plants with roots omitted arranged left/middle/right in three distinct equal columns on actual transparent background, clear empty gutters vertically, no shadows or ground. Left: a single Protea repens (common sugarbush), woody branching shrub with narrow hard leathery lanceolate olive foliage and 3 cup-shaped flowers, pointed dusty-rose involucral bracts on the outside changing to warm ivory around a dense cream central boss, a closed pointed bud on its own branch, true Cape form. Middle: Erica plukenetii, wiry upright heather with upward needles and many small elongated rose and salmon tapered tubular flowers, slender stippled branches distinct. Right: Elegia capensis, pale soft olive horsetail-like restio, upright thin branching culms with genuine tiers of feathery whorls, fine threadlike details and little brown sedge-like seed heads. Entire separate plant silhouettes with space all around. Detailed hand-painted botanical watercolour with restrained natural-history colour, rich photo-level observation, diffuse early morning daylight, olive and warm green, very strong silhouette and beautiful leaf detail. For natural environmental compositing, not a greeting card. True alpha, no opaque fill, no soil, no decorative border, no text, no labels, no specimen mounts, no extra plant species, no overlapping parts across columns.
+
+</details>
+
+The browser regression suite lives in `tests/experience-browser.cjs`. Build the site, serve it over HTTP and pass its URL to `node tests/experience-browser.cjs <site URL>` with Playwright available. `FOREST_CAPTURE=1` saves browser captures and tests the image exports.
 
 ## Historical field matching
 
