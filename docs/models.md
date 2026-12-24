@@ -44,3 +44,7 @@ The benchmark pairs 12 seeds and three dates at each budget of 1, 3, 5, 10 and 2
 | Manual example | 0.0928 | 0.0863 | 0.0652 | 0.0574 |
 
 At 20 sensors, the distributed plan covered 88.8% of withheld cells within 3 km. GP nominal 95% intervals covered 80–83% of withheld reference values at that budget, showing overconfidence on this synthetic field. At five sensors, four strategies won at least one of the 36 GP trials. The full export includes MAE, uncertainty, empirical coverage, and RMSE improvement per added sensor. Trial cells and dates share field structure, so these benchmarks are descriptive and give no evidence about physical sensor accuracy. [Benchmark export](../public/data/model/benchmark.json)
+
+### Reliability and recalibration
+
+The [reliability workspace](sensor-reliability.md) pairs baseline and failed readings on an explicit unchanged cohort and reports no reconstruction from zero observations. Its budget trials are separate from the original benchmark above. [Calibration](uncertainty.md) preserves the raw GP intervals and tests a scalar correction on different dates and seeds. [Sensitivity studies](sensitivity.md) perturb existing coefficients without changing historical observations or using LFMC to drive the model.
