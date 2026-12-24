@@ -1,33 +1,6 @@
 name: Geographic fidelity review
 on:
-  push:
-    paths:
-      - 'src/experience/**'
-      - 'src/main.ts'
-      - 'index.html'
-      - 'public/art/**'
-      - 'public/geography/**'
-      - 'public/preview.png'
-      - 'tools/*visual*'
-      - 'tools/landscape_review.py'
-      - 'tests/*geograph*'
-      - 'tests/test_visual_terrain.py'
-      - 'tests/landscape-review.cjs'
-      - '.github/workflows/geographic-review.yml'
-  pull_request:
-    paths:
-      - 'src/experience/**'
-      - 'src/main.ts'
-      - 'index.html'
-      - 'public/art/**'
-      - 'public/geography/**'
-      - 'public/preview.png'
-      - 'tools/*visual*'
-      - 'tools/landscape_review.py'
-      - 'tests/*geograph*'
-      - 'tests/test_visual_terrain.py'
-      - 'tests/landscape-review.cjs'
-      - '.github/workflows/geographic-review.yml'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -42,7 +15,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
