@@ -1,6 +1,6 @@
 # The Forest Before the Fire
 
-An interactive mountain fynbos landscape for [Day 7 of Advent of AI Slop](https://advent-of-slop.quesma.com/day/7/). It follows the seasons in Jonkershoek, South Africa, using environmental data from 2021–2025. [Open the landscape](https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage/) · [Scientific browser API](docs/simulation-api.md)
+An interactive mountain fynbos landscape for [Day 7 of Advent of AI Slop](https://advent-of-slop.quesma.com/day/7/). It follows the seasons in Jonkershoek, South Africa, using environmental data from 2021–2025. [Open the landscape](https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage/) · [Opening preview](public/preview.png) · [Scientific browser API](docs/simulation-api.md)
 
 ## Two-minute demo
 

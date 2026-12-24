@@ -4,6 +4,7 @@ on:
     paths:
       - 'src/experience/**'
       - 'src/main.ts'
+      - 'index.html'
       - 'public/art/**'
       - 'public/geography/**'
       - 'public/preview.png'
@@ -17,6 +18,7 @@ on:
     paths:
       - 'src/experience/**'
       - 'src/main.ts'
+      - 'index.html'
       - 'public/art/**'
       - 'public/geography/**'
       - 'public/preview.png'
@@ -108,7 +110,6 @@ jobs:
         if: always()
         run: |
           python - <<'PYCODE'
-          import base64
           from pathlib import Path
           from PIL import Image
           root=Path('qa-visual')
@@ -117,13 +118,6 @@ jobs:
               image=Image.open(source).convert('RGB')
               assert image.size==(1200,630)
               image.quantize(colors=256).save(root/'preview.png',optimize=True)
-          for name in ['preview.png','openings.jpg','seasons.jpg','lenses-exports.jpg']:
-              file=root/name
-              if not file.exists():
-                  continue
-              encoded=base64.b64encode(file.read_bytes()).decode('ascii')
-              for i in range(0,len(encoded),12000):
-                  print(f'FOREST_ASSET {file.name} {i} {encoded[i:i+12000]}')
           PYCODE
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: always()

@@ -53,6 +53,10 @@ async function preview(browser) {
       await page.goto(site);
       await page.locator('#app[data-ready=true]').waitFor();
       await page.waitForLoadState('networkidle');
+      const plates=await page.evaluate(()=>[...new Set(performance.getEntriesByType('resource')
+        .map(resource=>new URL(resource.name).pathname.split('/').at(-1))
+        .filter(name=>name.startsWith('jonkershoek-refined')))]);
+      assert.deepEqual(plates,[touch?'jonkershoek-refined-mobile.webp':'jonkershoek-refined.webp']);
       assert.equal(await page.locator('#geo-toggle').getAttribute('aria-expanded'),'false');
       if(width===1440){
         for(const [date,season,caption] of [
