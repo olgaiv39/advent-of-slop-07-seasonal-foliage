@@ -5,6 +5,8 @@ import { createAmbience } from './experience/ambience.js';
 import { copy, layerInfo, layerValues, methods, modes, scenarioNames, season, showDate, species, strategies, value } from './experience/copy.js';
 import type { Layer, Mode } from './experience/copy.js';
 import { bloomCaption, createLandscape } from './experience/landscape.js';
+import { installGeographicLens } from './experience/geography.js';
+import { layerMetadata } from './experience/layer-metadata.js';
 import { layout } from './experience/layout.js';
 import { heat, legendStops, legendStyle, makeRelief, mapView, measures, printMap } from './experience/terrain.js';
 import type { Relief } from './experience/terrain.js';
@@ -16,7 +18,7 @@ import type { mountResearch } from './experience/research.js';
 const byId=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const app=byId('app');
 app.innerHTML=layout();
-app.querySelector<HTMLElement>('.scene')!.style.backgroundImage=`url(${new URL('./art/jonkershoek.webp',document.baseURI).href})`;
+app.querySelector<HTMLElement>('.scene')!.style.backgroundImage=`url(${new URL('./geography/valley.webp',document.baseURI).href})`;
 const openingDate='2024-10-18';
 const dayMs=86_400_000;
 const dateNum=(date:string)=>Date.parse(date+'T00:00:00Z');
@@ -69,6 +71,7 @@ let peer:{key:string; results:ReturnType<Session['reconstruct']>; plan:number[]}
 let lastTick=performance.now(),carry=0;
 let readback=0;
 const dialog=byId<HTMLDialogElement>('model-dialog');
+const geographicDialog=byId<HTMLDialogElement>('geographic-lens');
 const chartDialog=byId<HTMLDialogElement>('chart-dialog');
 const inlineHistory=historyChart(byId<HTMLCanvasElement>('trend'),byId('trend-readout'));
 const expandedHistory=historyChart(byId<HTMLCanvasElement>('wide-trend'),byId('wide-trend-readout'));
@@ -140,7 +143,7 @@ function changeDate(date:string,manual=true){
   render();
 }
 function configureLandscape(){
-  scene.configure({active:playing&&!motion.matches&&!dialog.open,low:state.low||motion.matches,visible:mode==='observe',lens});
+  scene.configure({active:playing&&!motion.matches&&!dialog.open&&!geographicDialog.open,low:state.low||motion.matches,visible:mode==='observe',lens});
 }
 function seenFrame(){
   if(!ready)return;
@@ -189,7 +192,11 @@ function refreshCaption(){
   const plant=species[lens]!;
   byId('species-name').textContent=plant.name;
   byId('species-latin').textContent=plant.scientific;
-  byId('species-text').textContent=plant.detail;
+  byId('species-text').textContent=`${plant.family} · ${plant.detail}`;
+  byId('species-facts').textContent=[plant.habit,plant.habitat,plant.foliage,plant.reproductive,plant.season,plant.occurrence].join(' ');
+  const record=byId<HTMLAnchorElement>('species-local');
+  record.hidden=!plant.localSource;
+  record.href=plant.localSource??'#';record.target='_blank';record.rel='noopener';
   const link=byId<HTMLAnchorElement>('species-source');link.href=plant.source;link.target='_blank';link.rel='noopener';
   document.querySelectorAll<HTMLButtonElement>('[data-species]').forEach(btn=>btn.setAttribute('aria-pressed',String(Number(btn.dataset.species)===lens)));
 }
@@ -252,6 +259,7 @@ function paintEnvironment(){
   byId('main-map-label').textContent=heading;
   byId('beneath-date').textContent=`${season(frame.date)} / ${showDate(frame.date)}`;
   select('scenario',state.scenario);select('layer',state.layer);
+  byId('layer-metadata').textContent=layerMetadata[state.layer];
   byId('scenario-note').hidden=state.scenario==='historical';
   paintLegend('environment-legend',l.palette,l.min,l.max,l.unit,l.name);
   const original=sync?sameDateHistory():null;
@@ -515,6 +523,7 @@ function toggledCopy(hidden:boolean) {
 document.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(btn=>btn.addEventListener('click',()=>setMode(btn.dataset.mode as Mode)));
 document.querySelectorAll<HTMLButtonElement>('[data-species]').forEach(btn=>btn.addEventListener('click',()=>{lens=Number(btn.dataset.species);render();}));
 document.querySelectorAll<HTMLButtonElement>('[data-month]').forEach(btn=>btn.addEventListener('click',()=>changeDate(`${epochYear(state.date)}-${btn.dataset.month}-01`)));
+installGeographicLens(geographicDialog,byId<HTMLButtonElement>('geo-toggle'),configureLandscape);
 button('inside',()=>{dialog.showModal();configureLandscape();});
 button('close-model',()=>dialog.close());
 dialog.addEventListener('close',configureLandscape);
@@ -612,7 +621,7 @@ function clock(now:number){
   if(now-lastTick<90)return;
   const delta=Math.min(now-lastTick,250);
   lastTick=now;
-  if(!ready||!playing||document.hidden||dialog.open||chartDialog.open)return;
+  if(!ready||!playing||document.hidden||dialog.open||chartDialog.open||geographicDialog.open)return;
   carry+=delta*state.speed*.0018;
   if(carry>=1){
     const step=Math.floor(carry);

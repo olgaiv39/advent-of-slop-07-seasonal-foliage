@@ -1,3 +1,4 @@
+import { geographyMarkup } from './geography.js';
 import { copy, layerInfo, location, methods, modes, scenarioNames, sources, species, strategies } from './copy.js';
 import { sensorBudgets } from '../model/index.js';
 import { icon } from './icons.js';
@@ -41,6 +42,7 @@ export function layout() {
             <div class="scene-caption"><span class="locator" aria-hidden="true"></span><div><span>JONKERSHOEK NATURE RESERVE</span><small id="ecology-caption"></small></div></div>
             <div class="scene-actions">
               <button id="lens-toggle" class="glass" aria-expanded="false">${icon('lens')} ${copy.fieldLens}</button>
+              <button id="geo-toggle" class="glass" aria-haspopup="dialog" aria-expanded="false" aria-controls="geographic-lens">Geographic Lens</button>
               <button id="fullscreen" class="glass icon-button" aria-label="${copy.fullscreen}" title="${copy.fullscreen}">${icon('fullscreen')}</button>
               <button id="hide" class="glass icon-button" aria-label="${copy.hide}" title="${copy.hide}">${icon('hide')}</button>
             </div>
@@ -51,7 +53,12 @@ export function layout() {
               <h2 id="species-name"></h2>
               <p class="latin" id="species-latin"></p>
               <p id="species-text"></p>
-              <a id="species-source" href="#">Botanical reference ↗</a>
+              <details class="specimen-facts">
+                <summary>Habitat, seasons and local evidence</summary>
+                <p id="species-facts"></p>
+                <a id="species-source" href="#">SANBI botanical reference ↗</a>
+                <a id="species-local" href="#" hidden>Jonkershoek record ↗</a>
+              </details>
               <div class="species-tabs">${lens}</div>
             </div>
           </aside>
@@ -80,6 +87,7 @@ export function layout() {
             <label class="picker">Scenario<select id="scenario">${scenarios}</select></label>
             <p id="scenario-note" class="note" hidden>${copy.comparisonScope}</p>
             <div class="selected-reading" id="cell-reading"></div>
+            <details><summary>Layer source and resolution</summary><p class="note" id="layer-metadata"></p><p class="note">Terrain context uses Copernicus GLO-30 aggregated to 32 × 32 cells. Static land cover uses ESA WorldCover 2021 at 10 m, aggregated as fractions. The scientific replay and sensor experiments use the 12 × 12 grid.</p></details>
             ${help('environment-definitions','NDVI, NDMI and VPD','NDVI uses the contrast between near-infrared and red reflectance to indicate greenness. NDMI compares near-infrared and shortwave-infrared reflectance and is sensitive to vegetation moisture. VPD measures the air’s drying demand in kilopascals. The moisture state is a separate, dimensionless simulation.')}
             <div class="guided">
               <h3>${copy.january}</h3>
@@ -174,6 +182,7 @@ export function layout() {
       <details><summary>Synthetic sensors and uncertainty</summary><p>Sensors sample a deterministic, spatially correlated reference with noise. Placement uses geometry or the public prior. IDW and GP interpolate deviations from that prior. Errors use unsampled cells, or the common holdout when comparing plans.</p><p>${copy.sensorLimit} Results vary by seed, date, placement and budget.</p></details>
       <details><summary>Original datasets and botanical sources</summary><ul>${sources.map(([s,u])=>`<li><a href="${u}" target="_blank" rel="noopener">${s} ↗</a></li>`).join('')}${species.map(s=>`<li><a href="${s.source}" target="_blank" rel="noopener">${s.scientific} · SANBI ↗</a></li>`).join('')}</ul><p><a href="./data/provenance.json">Data manifest</a> · <a href="./data/model/benchmark.json">Sensor benchmark</a> · <a href="https://github.com/olgaiv39/advent-of-slop-07-seasonal-foliage#readme">Reproduction and licences</a></p></details>
     </dialog>
+    ${geographyMarkup}
     <dialog id="chart-dialog" aria-label="Expanded cell history">
       <div class="modal-heading"><div><p class="eyebrow">Environmental layers</p><h2>Cell history</h2><p id="expanded-caption" class="note"></p></div><button id="close-chart" class="round" aria-label="Close expanded chart" title="Close">${icon('close')}</button></div>
       ${chartPanel('wide-trend','wide-trend-readout')}

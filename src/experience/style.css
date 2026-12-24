@@ -369,8 +369,8 @@ select,input[type=date] {
   .scene-actions {margin-left:auto;justify-content:flex-end;gap:5px}
   .glass {min-height:41px;font-size:.75rem;padding:6px 9px}
   .glass.icon-button {width:41px}
-  .specimen {top:9px;left:12px;right:12px;width:auto;max-width:330px}
-  .specimen-note {padding:12px 13px;background:#202e24d9}
+  .specimen {top:9px;bottom:94px;left:12px;right:12px;width:auto;max-width:330px;pointer-events:none}
+  .specimen-note {padding:12px 13px;background:#202e24d9;max-height:100%;overflow:auto;pointer-events:auto}
   .specimen h2 {font-size:1.7rem}
   .specimen p {font-size:.75rem;margin-bottom:6px}
   .specimen p.latin {font-size:.86rem}
@@ -410,3 +410,36 @@ select,input[type=date] {
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after {scroll-behavior:auto!important;animation-duration:0s!important;transition-duration:0s!important}
 }
+
+#geographic-lens {
+  width:min(820px,calc(100% - 24px));
+  max-width:none;
+  max-height:calc(100% - 24px);
+  padding:clamp(12px,3vw,26px);
+  color:#273a2c;
+  background:#f7f2e4;
+  border:1px solid #aeb39d;
+  border-radius:12px;
+}
+#geographic-lens::backdrop {background:#16251ee0}
+#geographic-lens .modal-heading {margin-bottom:13px}
+#geographic-lens h2 {margin:0;font:clamp(1.55rem,4vw,2.4rem)/1.1 var(--serif)}
+.geo-comparison,.geo-figures figure {margin:0}
+.geo-plate {position:relative;max-height:42vh;margin:auto;overflow:hidden;background:#293b30}
+.geo-plate img,.geo-plate svg {position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.geo-plate .geo-horizon {opacity:0;pointer-events:none}
+.geo-control {display:flex;align-items:center;gap:12px;padding:8px 0;font-size:.81rem}
+.geo-control input {flex:1;min-width:40px;accent-color:#3e6150}
+.geo-control output {min-width:3ch;text-align:right}
+.geo-figures {display:grid;grid-template-columns:minmax(90px,1fr) minmax(0,2.6fr);gap:14px;align-items:end}
+.geo-figures svg {display:block;width:100%;max-height:135px}
+.geo-figures figcaption,.geo-caption,.geo-evidence {font-size:.77rem;line-height:1.55}
+.geo-figures figcaption {margin:5px 0 0;color:#465944}
+.geo-evidence {display:grid;grid-template-columns:minmax(105px,1fr) minmax(0,2.8fr);gap:5px 10px}
+.geo-evidence dt {font-weight:700}
+.geo-evidence dd {margin:0}
+.geo-caption a {color:#315747}
+.specimen-facts {margin:0 0 7px;max-height:30vh;overflow:auto}
+.specimen-facts summary {cursor:pointer;font-size:.78rem;color:#efe2b6}
+.specimen-facts[open] summary {margin-bottom:6px}
+.specimen-facts a {display:inline-block;margin:0 10px 4px 0}

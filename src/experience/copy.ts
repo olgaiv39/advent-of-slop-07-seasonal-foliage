@@ -26,7 +26,7 @@ export const copy = {
   sound:'Sound',
   reduced:'Low effects',
   region:'Regional forcing · a single model cell represents the study window.',
-  plate:'Illustrative view of Jonkershoek',
+  plate:'DEM-derived terrain · simulated fynbos · illustrative materials',
   sensorScope:'Synthetic readings and reference field. Results assess this layout in this experiment.',
   comparisonScope:'Historical monthly optical constraints stop when a scenario diverges. Historical soil water remains a shared forcing.',
   january:'January 2024 · greenness and moisture',
@@ -62,11 +62,7 @@ export function layerValues(frame:Frame,layer:Layer):ArrayLike<number> {
   }
 }
 
-export const species = [
-  {name:'Sugarbush',scientific:'Protea repens',asset:'sugarbush',detail:'Leathery leaves stay on the shrub through the dry season. A flower head holds many small flowers inside its coloured bracts.',source:'https://pza.sanbi.org/protea-repens'},
-  {name:'Plukenet’s heath',scientific:'Erica plukenetii',asset:'heath',detail:'Needle-like leaves and tubular flowers give this heath its fine texture. Flowering can be sporadic; the scene illustrates one possible flush.',source:'https://pza.sanbi.org/erica-plukenetii'},
-  {name:'Horsetail restio',scientific:'Elegia capensis',asset:'restio',detail:'Feathery whorls mark each joint of the culm. Brown sheaths protect new growth and the small flowers are easy to miss.',source:'https://pza.sanbi.org/elegia-capensis'},
-] as const;
+export { species } from './specimens.js';
 
 export const strategies = {manual:'Manual',random:'Random',distributed:'Spatially distributed',uncertainty:'Uncertainty-driven'} as const;
 export const methods = {gp:'Gaussian process',idw:'Inverse distance weighting'} as const;

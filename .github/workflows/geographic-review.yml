@@ -1,0 +1,127 @@
+name: Geographic fidelity review
+on:
+  push:
+    branches: [feature/geographic-fidelity]
+  pull_request:
+    paths:
+      - 'src/experience/**'
+      - 'public/geography/**'
+      - 'tools/*visual*'
+      - 'tests/*geograph*'
+      - 'tests/test_visual_terrain.py'
+      - '.github/workflows/geographic-review.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      VITE_SITE_URL: https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage
+      FOREST_CAPTURE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pip install -q -r pipeline/requirements.txt Pillow==11.3.0
+      - name: Build and verify science
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          python -m pipeline verify
+          python -m unittest discover -s tests -v
+          python -m pipeline.exploratory --check
+          node pipeline/benchmark.mjs --check
+          pnpm test:model
+      - name: Validate baseline and revised pages
+        run: |
+          npm install --prefix "$RUNNER_TEMP/forest-browser" --no-save playwright@1.58.2
+          export FOREST_PLAYWRIGHT="$RUNNER_TEMP/forest-browser/node_modules/playwright"
+          if command -v google-chrome > /dev/null; then
+            export FOREST_CHROMIUM="$(command -v google-chrome)"
+          else
+            "$RUNNER_TEMP/forest-browser/node_modules/.bin/playwright" install chromium
+          fi
+          path=advent-of-slop-07-seasonal-foliage
+          mkdir -p "$RUNNER_TEMP/forest-www/$path"
+          cp -a dist/. "$RUNNER_TEMP/forest-www/$path/"
+          python -m http.server 4173 --bind 127.0.0.1 --directory "$RUNNER_TEMP/forest-www" > "$RUNNER_TEMP/forest-server.log" 2>&1 &
+          trap 'kill $!' EXIT
+          local_site="http://127.0.0.1:4173/$path/"
+          curl --retry 5 --retry-connrefused --retry-delay 1 -fsS "$local_site" -o /dev/null
+          mkdir -p qa-after qa-before
+          failed=0
+          export FOREST_GEO_CAPTURE=qa-geography
+          run_suite() {
+            node "$1" "$2" || failed=1
+            if [[ -n "${3:-}" && -d qa-output ]]; then mv qa-output "$3"; fi
+          }
+          run_suite tests/geography-browser.cjs "$local_site"
+          run_suite tests/experience-browser.cjs "$local_site" qa-after/experience
+          run_suite tests/refinement-browser.cjs "$local_site" qa-after/refinement
+          run_suite tests/model-browser.cjs "$local_site"
+          run_suite tests/research-browser.cjs "$local_site" qa-after/research
+          echo "Deployed baseline checks"
+          run_suite tests/experience-browser.cjs "$VITE_SITE_URL/" qa-before/experience
+          run_suite tests/research-browser.cjs "$VITE_SITE_URL/" qa-before/research
+          run_suite tests/model-browser.cjs "$VITE_SITE_URL/"
+          curl -fsS "$VITE_SITE_URL/preview.png" -o qa-before/social-preview.png || failed=1
+          exit "$failed"
+      - name: Prepare review assets
+        if: always()
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageOps, ImageDraw
+          root=Path('qa-geography')
+          root.mkdir(exist_ok=True)
+          preview=root/'social-source.png'
+          if not preview.exists():
+              preview=Path('qa-after/experience/preview.png')
+          if preview.exists():
+              image=Image.open(preview).convert('RGB')
+              assert image.size==(1200,630)
+              image.quantize(colors=256).save(root/'preview.png',optimize=True)
+          captures=list(sorted(root.glob('*.jpg')))
+          for folder in ['qa-before/experience','qa-after/experience']:
+              captures.extend(sorted(Path(folder).glob('0[1-7]-*.jpg')))
+          if captures:
+              sheet=Image.new('RGB',(960,210*((len(captures)+2)//3)), '#ede6d7')
+              text=ImageDraw.Draw(sheet)
+              for i,path in enumerate(captures):
+                  x,y=i%3*320,i//3*210
+                  thumb=ImageOps.contain(Image.open(path).convert('RGB'),(310,185))
+                  sheet.paste(thumb,(x+(320-thumb.width)//2,y+5))
+                  text.text((x+5,y+193),f'{path.parts[0]}/{path.stem}',fill='#203529')
+              sheet.save(root/'contact.jpg',quality=78,optimize=True)
+          before,after=map(Path,['qa-before/experience','qa-after/experience'])
+          pairs=[(p,after/p.name) for p in sorted(before.glob('0[1-4]-*.jpg')) if (after/p.name).exists()]
+          if pairs:
+              sheet=Image.new('RGB',(960,332*len(pairs)), '#ede6d7')
+              text=ImageDraw.Draw(sheet)
+              for i,(left,right) in enumerate(pairs):
+                  for col,(label,path) in enumerate([('Deployed baseline',left),('Phase 4',right)]):
+                      x,y=col*480,i*332
+                      thumb=ImageOps.contain(Image.open(path).convert('RGB'),(470,304))
+                      sheet.paste(thumb,(x+(480-thumb.width)//2,y+5))
+                      text.text((x+8,y+312),f'{label} / {path.stem}',fill='#203529')
+              sheet.save(root/'before-after.jpg',quality=87,optimize=True)
+          PY
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always()
+        with:
+          name: geographic-fidelity-review
+          path: |
+            qa-geography/
+            qa-after/
+            qa-before/
+            public/geography/
+          retention-days: 30

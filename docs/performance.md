@@ -29,3 +29,19 @@ CPU-only Node.js 18.13.0 on Darwin 21.6.0 (Intel Core i7-6820HQ at 2.70 GHz, 8 l
 | 8 seeds × 4 strategies × 6 budgets | 5 | 586 ms | 567–649 ms |
 | Calibration and held-out diagnostics | 5 | 348 ms | 288–354 ms |
 | 10 one-at-a-time endpoints and 12 joint draws | 5 | 1129 ms | 1007–1316 ms |
+
+## Geographic fidelity
+
+Terrain geometry and material shading run offline. The opening loads a 66,272-byte WebP, replacing the 443,068-byte original panorama. The Geographic Lens optionally loads a 7,434-byte overview and a 4,823-byte terrain profile. Those three assets total 78,529 bytes. The browser reuses the decoded plate, caches individual small-plant drawings, caps canvas pixel density and pauses the animation in background tabs. Geographic Lens uses precomputed geometry and performs only a visual opacity change when the comparison slider moves.
+
+The target is about 30 fps on desktop and a responsive phone-sized view. Chromium 158 on Ubuntu CI measured **30 fps** at 1440 × 900 on the deployed baseline and the Phase 4 build (63 canvas frames in each 2.1 s sample). The refined scene also delivered 105 frames in 3.50 s in the separate cadence test. Physical Intel MacBook browser frame rates and phone measurements remain unverified.
+
+Model browser medians from five fresh contexts on the same runner are below. The deployed baseline loaded over GitHub Pages and the Phase 4 build loaded over loopback HTTP. Initial fetch timings are sensitive to that difference. Model calculations use the same scientific source and data. [Phase 4 comparison run](https://github.com/olgaiv39/advent-of-slop-07-seasonal-foliage/actions/runs/51628468736)
+
+| Operation | Baseline desktop | Phase 4 desktop | Baseline 4× mobile | Phase 4 4× mobile |
+| --- | ---: | ---: | ---: | ---: |
+| Import and parse model assets | 102.7 ms | 32.8 ms | 165.8 ms | 136.7 ms |
+| Initialise replay | 34.5 ms | 35.7 ms | 94.2 ms | 88.4 ms |
+| Generate counterfactual | 7.0 ms | 6.3 ms | 27.0 ms | 25.5 ms |
+| Plan 20 uncertainty-driven sites | 4.07 ms | 4.13 ms | 15.90 ms | 15.13 ms |
+| Reconstruct with GP and 20 sensors | 0.42 ms | 0.42 ms | 1.60 ms | 1.58 ms |
