@@ -30,12 +30,15 @@ RUN pnpm build && node scripts/verify-site.mjs build "$VITE_SITE_URL" "$BUILD_RE
 FROM build AS test
 CMD ["sh", "docker/test.sh"]
 
-FROM python:3.12.16-slim-bookworm AS research
+FROM python:3.12.16-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS research
 WORKDIR /workspace
 ENV PYTHONDONTWRITEBYTECODE=1
-COPY pipeline/requirements.txt /tmp/forest-requirements.txt
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libexpat1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY pipeline/requirements.txt docker/research-constraints.txt /tmp/
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
-    python -m pip install --only-binary=:all: -r /tmp/forest-requirements.txt
+    python -m pip install --only-binary=:all: -r /tmp/requirements.txt -c /tmp/research-constraints.txt
 COPY --from=base /usr/local/bin/node /usr/local/bin/node
 COPY --from=base /usr/local/lib/node_modules/pnpm /usr/local/lib/node_modules/pnpm
 RUN ln -s /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs /usr/local/bin/pnpm

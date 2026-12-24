@@ -82,9 +82,10 @@ jobs:
       - name: Start the development image
         run: |
           docker compose --profile dev up --build --detach dev
-          curl --retry 12 --retry-connrefused --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:5173/ -o "$RUNNER_TEMP/dev.html"
+          curl --retry 12 --retry-all-errors --retry-connrefused --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:5173/ -o "$RUNNER_TEMP/dev.html"
           grep -q '<advent-badge' "$RUNNER_TEMP/dev.html"
           docker compose exec -T dev sh -c 'test "$(id -u)" -ne 0'
+          bash docker/verify-dev-sync.sh
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - name: Compare native and container production assets
         env:

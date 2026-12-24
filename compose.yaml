@@ -19,6 +19,8 @@ services:
 
   dev:
     profiles: [dev]
+    init: true
+    stop_grace_period: 3s
     build:
       context: .
       target: development
