@@ -6,10 +6,11 @@ import type { Frame } from './moisture.js';
 import { normal, randomSource, spatialTexture } from './random.js';
 
 export const sensorBudgets=[1,3,5,10,20] as const;
-export type SensorBudget=typeof sensorBudgets[number];
+export type SensorBudget=typeof sensorBudgets[number]|15;
 export type Strategy='random'|'distributed'|'uncertainty';
 export type Method='idw'|'gp';
 export type Reading={cell:number; value:number};
+export type EvaluationRow={cell:number;estimate:number;residual:number;std:number|null};
 export type Reconstruction={method:Method; evidenceType:'synthetic_reconstruction'; estimate:Float32Array; std:Float32Array|null};
 
 const square=(x:number)=>x*x;
@@ -80,6 +81,34 @@ export function chooseCells(strategy:Strategy,g:Geometry,sigma:ArrayLike<number>
   return picked;
 }
 
+/** Greedily reduce integrated posterior variance using the public covariance only. */
+export function chooseIntegrated(g:Geometry,sigma:ArrayLike<number>,c:SensorCoefficients,count:number) {
+  const size=g.size;
+  if(!Number.isInteger(count)||count<0||count>Math.min(20,size)||sigma.length!==size)
+    throw new RangeError('Invalid placement count or covariance');
+  const cov=Array.from({length:size},(_,i)=>Float64Array.from({length:size},(_,j)=>kernel(g,sigma,c.lengthKm,i,j)));
+  const picked:number[]=[],seen=new Set<number>(),noise=square(c.measurementStd)+1e-10;
+  while(picked.length<count) {
+    let choice=0,best=-Infinity;
+    for(let i=0;i<size;i++) {
+      if(seen.has(i))continue;
+      const row=cov[i]!;
+      let score=0;
+      for(let j=0;j<size;j++)score+=square(row[j]!);
+      score/=row[i]!+noise;
+      if(score>best){best=score;choice=i;}
+    }
+    const pivot=cov[choice]!.slice(),denominator=pivot[choice]!+noise;
+    for(let i=0;i<size;i++)for(let j=0;j<=i;j++) {
+      const updated=cov[i]![j]!-pivot[i]!*pivot[j]!/denominator;
+      cov[i]![j]=updated;
+      cov[j]![i]=updated;
+    }
+    seen.add(choice);picked.push(choice);
+  }
+  return picked;
+}
+
 function reconstruct(method:Method,g:Geometry,base:Float32Array,sigma:Float64Array,observations:readonly Reading[],c:SensorCoefficients):Reconstruction {
   const sites=observations.map(r=>r.cell),residuals=observations.map(r=>r.value-base[r.cell]!);
   const L=method==='gp'?factor(g,sites,sigma,c):null;
@@ -105,7 +134,7 @@ function reconstruct(method:Method,g:Geometry,base:Float32Array,sigma:Float64Arr
 }
 
 function budgetCheck(budget:SensorBudget) {
-  if(!sensorBudgets.includes(budget))throw new RangeError('Choose a supported sensor budget');
+  if(budget!==15&&!sensorBudgets.includes(budget))throw new RangeError('Choose a supported sensor budget');
 }
 
 export function createSensorExperiment(frame:Frame, settings:SensorCoefficients, seed:number,
@@ -138,6 +167,20 @@ export function createSensorExperiment(frame:Frame, settings:SensorCoefficients,
     const value=noisy[cell]!;active.set(cell,value);return {cell,value};
   }
   function estimate(method:Method){return reconstruct(method,g,base,sigma,readings(),c);}
+  function evaluateReadings(method:Method,observations:readonly Reading[],cells:readonly number[]) {
+    const ids=new Set(observations.map(r=>r.cell)),evaluation=new Set(cells);
+    const valid=(cell:number)=>Number.isInteger(cell)&&cell>=0&&cell<g.size;
+    if(observations.length>budget||ids.size!==observations.length||!evaluation.size||evaluation.size!==cells.length||
+      observations.some(r=>!valid(r.cell)||!Number.isFinite(r.value)||r.value<0||r.value>1||evaluation.has(r.cell))||
+      cells.some(i=>!valid(i))||(holdout&&cells.some(i=>!holdout.has(i))))throw new RangeError('Invalid observations or withheld cells');
+    if(!observations.length)return {prediction:null, rows:[] as EvaluationRow[]};
+    const prediction=reconstruct(method,g,base,sigma,observations,c);
+    const rows=cells.map(cell=>{
+      const estimate=prediction.estimate[cell]!;
+      return {cell,estimate,residual:estimate-reference[cell]!,std:prediction.std?.[cell]??null};
+    });
+    return {prediction,rows};
+  }
 
   return {
     evidenceType:'synthetic_sensor_experiment' as const,get budget(){return budget;},
@@ -149,7 +192,7 @@ export function createSensorExperiment(frame:Frame, settings:SensorCoefficients,
       if(holdout&&plan.some(cell=>holdout.has(cell)))throw new RangeError('Placement overlaps the benchmark holdout');
       active.clear();return plan.map(place);
     },
-    reconstruct:estimate,
+    reconstruct:estimate,evaluateReadings,
     evaluate(method:Method){
       const {estimate:prediction,std}=estimate(method),sites=[...active.keys()];
       let ae=0,se=0,near=0,n=0,inside=0,totalStd=0;

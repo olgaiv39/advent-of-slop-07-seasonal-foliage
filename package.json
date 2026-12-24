@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build && tsc -p tsconfig.model.json",
-    "test:model": "node --test tests/model.test.mjs",
+    "test:model": "node --test tests/model.test.mjs tests/research.test.mjs",
     "preview": "vite preview"
   },
   "packageManager": "pnpm@11.5.2",

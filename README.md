@@ -6,7 +6,7 @@ An interactive mountain fynbos landscape for [Day 7 of Advent of AI Slop](https:
 
 **Can vegetation stay green while the model dries out?** Open **Beneath the Green** and select the January 2024 example. From 5 to 26 January the available monthly mean NDVI stays at 0.523 while the daily simulated moisture index drops from 0.214 to 0.148. Expand a cell history to see how often the satellite actually supplied an observation. A flat monthly value cannot establish what happened on each intervening day.
 
-**Where would you put five sensors?** In **Place the Sensors**, choose five instruments, place them by hand and compare your layout with an automatic one. Keep the date and reconstruction method fixed. Compare error on the same withheld cells, then move one sensor and see how the uncertainty map changes.
+**What happens when sensors go silent?** Open **Place the Sensors → Explore experiments**. Try the outage, budget and uncertainty demonstrations, then copy a versioned link to reproduce your trial. [Guided demonstrations](https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage/#experiments) · [Experiment guide](docs/experiments.md)
 
 The moisture index is dimensionless. The sensors and withheld values are synthetic. This experiment explores sampling choices and does not provide operational fire forecasts.
 

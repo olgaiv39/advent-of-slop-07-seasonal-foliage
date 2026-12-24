@@ -1,26 +1,87 @@
-name: Synchronize released source
+name: Review reproducible sensor research
 on:
   push:
     branches: [sensor-research-review]
-    paths: [.github/workflows/sensor-research-review.yml]
+    paths: [.github/workflows/sensor-research-review.yml, 'src/**', 'tests/**']
 permissions:
   contents: write
 jobs:
-  source:
-    runs-on: ubuntu-latest
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          fetch-depth: 0
-      - run: |
-          git rev-list --objects bfdac461925e033152fe535aadaee19ebe439a42 | cut -d ' ' -f1 | sort -u > /tmp/remote
-          sort -u .review-data/known-objects.txt > /tmp/local
-          comm -23 /tmp/remote /tmp/local | git pack-objects --stdout > /tmp/research-base.pack
-          mkdir -p .review-data
-          split -b 500000 /tmp/research-base.pack .review-data/thin-
-          ls -l .review-data/thin-*
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test:model
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - run: pip install -q -r pipeline/requirements.txt
+      - name: Validate committed data and both reproducibility checks
+        run: |
+          python -m pipeline verify
+          python -m unittest discover -s tests -v
+          python -m pipeline.exploratory --check
+          node pipeline/benchmark.mjs --check
+      - name: Verify the production build in Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/forest-browser" --no-save playwright@1.58.2
+          export FOREST_PLAYWRIGHT="$RUNNER_TEMP/forest-browser/node_modules/playwright"
+          if command -v google-chrome >/dev/null; then
+            export FOREST_CHROMIUM="$(command -v google-chrome)"
+          else
+            "$RUNNER_TEMP/forest-browser/node_modules/.bin/playwright" install chromium
+          fi
+          "$FOREST_CHROMIUM" --version || true
+          uname -sm
+          node --version
+          lscpu | awk -F: '/^Model name:/{gsub(/^ +/,"",$2);print $2}'
+          mkdir -p "$RUNNER_TEMP/forest-www/advent-of-slop-07-seasonal-foliage/"
+          cp -a dist/. "$RUNNER_TEMP/forest-www/advent-of-slop-07-seasonal-foliage/"
+          python -m http.server 4173 --bind 127.0.0.1 --directory "$RUNNER_TEMP/forest-www" > "$RUNNER_TEMP/forest-server.log" 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          site=http://127.0.0.1:4173/advent-of-slop-07-seasonal-foliage/
+          curl --retry 5 --retry-connrefused --retry-delay 1 -fsS "$site" -o /dev/null
+          FOREST_CAPTURE=1 node tests/research-browser.cjs "$site"
+          FOREST_CAPTURE=1 node tests/experience-browser.cjs "$site"
+          node tests/refinement-browser.cjs "$site"
+          node tests/model-browser.cjs "$site"
+      - name: Record reviewed feature commit objects
+        if: always()
+        run: |
+          git fetch --depth=2 origin feature/reproducible-sensor-research
+          printf 'FEATURE_TIP='
+          git cat-file commit FETCH_HEAD | base64 -w0
+          printf '\nFEATURE_PARENT='
+          git cat-file commit FETCH_HEAD^ | base64 -w0
+          printf '\n'
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always()
+        with:
+          name: forest-research-production-preview
+          path: dist/
+          retention-days: 14
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always()
+        with:
+          name: forest-research-browser-evidence
+          path: qa-output/
+          retention-days: 14
+      - name: Save review screenshots outside the feature branch
+        if: always()
+        run: |
+          if ! compgen -G "qa-output/research-*.jpg" >/dev/null; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add .review-data/thin-*
-          git commit -m 'Transfer only source objects missing from the workspace'
+          git add qa-output/research-*.jpg
+          git diff --cached --quiet && exit 0
+          git commit -m 'Capture the Phase 4 browser research workspace'
           git push origin HEAD:sensor-research-review

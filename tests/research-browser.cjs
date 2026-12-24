@@ -1,0 +1,137 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const { chromium } = require(process.env.FOREST_PLAYWRIGHT || 'playwright');
+
+const url = process.argv[2] || 'http://127.0.0.1:4173/advent-of-slop-07-seasonal-foliage/';
+const sizes = [[1440,900],[1280,800],[768,1024],[390,844],[375,667]];
+const artifact = process.env.FOREST_CAPTURE === '1';
+const mode = (page, id) => page.locator(`.tabs [data-mode="${id}"]`).click();
+const click = (page, id) => page.locator('#' + id).click();
+const openGuide = (page, id) => page.locator(`[data-guide="${id}"]`).click();
+const text = (page,id) => page.locator('#'+id).textContent();
+
+async function shot(page, name) {
+  if (artifact) await page.screenshot({path:'qa-output/'+name+'.jpg',type:'jpeg',quality:84,fullPage:true,animations:'disabled'});
+}
+async function download(page,id,expected) {
+  const [file]=await Promise.all([page.waitForEvent('download'),click(page,id)]);
+  assert.equal(file.suggestedFilename(),expected);
+  if(artifact)await file.saveAs('qa-output/'+expected);
+  return fs.readFile(await file.path(),'utf8');
+}
+async function waitText(page,id,query) {
+  await page.waitForFunction(([id,q])=>document.getElementById(id)?.textContent.includes(q),[id,query]);
+}
+
+(async()=>{
+  if(artifact)await fs.mkdir('qa-output',{recursive:true});
+  const browser=await chromium.launch({executablePath:process.env.FOREST_CHROMIUM||undefined});
+  const errors=[];
+  try {
+    for(const [width,height] of sizes){
+      const ctx=await browser.newContext({viewport:{width,height},reducedMotion:'reduce',isMobile:width<500,hasTouch:width<500});
+      const p=await ctx.newPage();
+      p.on('pageerror',err=>errors.push(err.message));
+      p.on('response',response=>{if(response.status()>=400&&response.url().startsWith(url)&&!response.url().endsWith('/favicon.ico'))errors.push(String(response.status())+' '+response.url());});
+      await p.goto(url);
+      await p.waitForSelector('#app[data-ready=true]');
+      assert(await p.locator('#observe-view h1').isVisible());
+      assert.equal(await p.locator('advent-badge[day="7"][name="Seasonal foliage"]').count(),1);
+      await mode(p,'beneath');
+      assert(await p.locator('#beneath-view h2').isVisible());
+      await mode(p,'sensors');
+      await click(p,'explore-experiments');
+      await p.waitForSelector('#research-title');
+      assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await openGuide(p,'green');
+      assert.match(await text(p,'research-guide-note'),/0\.5229 → 0\.5229.*0\.2137 → 0\.1482/s);
+      await openGuide(p,'silence');
+      assert.match(await text(p,'research-guide-note'),/15 → \d+ active sensors/);
+      assert.match(await text(p,'research-comparison'),/fixed evaluation cells/);
+      if(width===390)await shot(p,'research-mobile');
+      if(width!==1440){await ctx.close();continue;}
+      await shot(p,'research-reliability');
+      await p.locator('#r-dropout').fill('100');
+      await waitText(p,'research-comparison','No degraded map or error is estimated');
+      await click(p,'research-restore-sensors');
+      assert(!await p.getByText('No degraded map or error is estimated.').count());
+      await openGuide(p,'budget');
+      await waitText(p,'research-status','analysis complete');
+      assert.equal(await p.locator('#research-result-budget tbody tr').count(),24);
+      await p.locator('#research-target').fill('0.075');
+      assert.match(await text(p,'research-target-result'),/Smallest tested budget|No tested combination/);
+      await shot(p,'research-budget');
+      await openGuide(p,'uncertainty');
+      await waitText(p,'research-status','analysis complete');
+      assert.match(await text(p,'research-result-calibration'),/fit and \d+ evaluation cell trials/);
+      await shot(p,'research-calibration');
+      await click(p,'research-tab-sensitivity');
+      await click(p,'research-run-sensitivity');
+      await click(p,'research-cancel-sensitivity');
+      assert.match(await text(p,'research-status'),/cancelled/);
+      await click(p,'research-run-sensitivity');
+      await waitText(p,'research-status','analysis complete');
+      assert.match(await text(p,'research-result-sensitivity'),/12 draws/);
+      await shot(p,'research-sensitivity');
+      await openGuide(p,'silence');
+      await p.locator('.research-export summary').click();
+      const config=JSON.parse(await download(p,'research-config-export','jonkershoek-experiment.json'));
+      const json=JSON.parse(await download(p,'research-json','jonkershoek-results.json'));
+      assert.deepEqual(config,json.configuration);
+      assert(json.result.baseline.metrics.active>json.result.degraded.metrics.active);
+      assert.equal(json.result.baseline.metrics.evaluated,json.result.degraded.metrics.evaluated);
+      assert.match(await download(p,'research-csv','jonkershoek-results.csv'),/cluster dropout/);
+      assert.match(await download(p,'research-report','jonkershoek-report.html'),/Print \/ save as PDF/);
+      const legacy='{"date":"2024-01-05","sensors":[1,2],"budget":5,"method":"idw"}';
+      await p.evaluate(s=>localStorage.setItem('jonkershoek-field-notes-v1',s),legacy);
+      await p.locator('#research-file').setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from('{}')});
+      await waitText(p,'research-status','unsupported schema');
+      await p.locator('#research-file').setInputFiles({name:'trial.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(config))});
+      await waitText(p,'research-status','unsaved draft');
+      assert.equal(await p.evaluate(()=>localStorage.getItem('jonkershoek-field-notes-v1')),legacy);
+      assert.equal(await p.evaluate(()=>localStorage.getItem('jonkershoek-research-notebook-v1')),null);
+      await click(p,'research-tab-notebook');
+      await p.locator('#research-name').fill('Outage A');
+      await click(p,'research-save');
+      await waitText(p,'research-status','saved');
+      await click(p,'research-tab-reliability');
+      await click(p,'research-restore-sensors');
+      await p.locator('#research-config summary').click();
+      await click(p,'research-duplicate');
+      await click(p,'research-tab-notebook');
+      await p.locator('#research-name').fill('Outage B');
+      await click(p,'research-save');
+      const entries=await p.evaluate(()=>JSON.parse(localStorage.getItem('jonkershoek-research-notebook-v1')).entries);
+      assert.equal(entries.length,2);
+      await p.locator('#research-first').selectOption(entries[0].id);
+      await p.locator('#research-second').selectOption(entries[1].id);
+      await click(p,'research-compare');
+      assert.match(await text(p,'research-history-compare'),/Matched synthetic target/);
+      assert.equal(JSON.parse(await download(p,'research-export-comparison','jonkershoek-notebook-comparison.json')).experiments.length,2);
+      await ctx.grantPermissions(['clipboard-read','clipboard-write']);
+      await click(p,'research-share');
+      await p.waitForFunction(()=>/copied|selected link/.test(document.getElementById('research-status').textContent));
+      const link=await p.evaluate(async()=>document.getElementById('research-share-address').hidden?navigator.clipboard.readText():document.getElementById('research-share-address').value);
+      assert(link.includes('#experiment='));
+      await p.goto('about:blank');
+      await p.goto(link);
+      await waitText(p,'research-status','Shared configuration loaded');
+      assert.equal(await p.evaluate(()=>localStorage.getItem('jonkershoek-field-notes-v1')),legacy);
+      assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('jonkershoek-research-notebook-v1')).entries.length),2);
+      await click(p,'research-tab-notebook');
+      p.once('dialog',d=>d.dismiss());
+      await click(p,'research-clear');
+      assert.equal(await p.locator('#research-notebook-list [data-note="open"]').count(),2);
+      p.once('dialog',d=>d.accept());
+      await click(p,'research-clear');
+      await waitText(p,'research-notebook-list','No saved experiments');
+      await click(p,'research-back');
+      assert(await p.locator('#placement-workspace').isVisible());
+      await mode(p,'observe');
+      assert(await p.locator('#postcard').isVisible());
+      await ctx.close();
+    }
+    assert.deepEqual(errors,[]);
+    console.log('Research guides, zero-sensor behavior, workers, downloads, import, sharing and notebook passed in Chromium across all five layouts.');
+  }finally{await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

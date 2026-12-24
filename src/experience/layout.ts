@@ -90,8 +90,8 @@ export function layout() {
         </div>
       </section>
       <section id="sensors-view" class="lab" aria-labelledby="sensors-heading" hidden>
-        <header class="lab-heading"><div><p class="eyebrow">Synthetic field experiment</p><h2 id="sensors-heading">Place the sensors</h2><p class="lab-question">${copy.sensorQuestion}</p></div><p id="sensors-date" class="lab-date"></p></header>
-        <div class="lab-layout">
+        <header class="lab-heading"><div><p class="eyebrow">Synthetic field experiment</p><h2 id="sensors-heading">Place the sensors</h2><p class="lab-question">${copy.sensorQuestion}</p></div><div><p id="sensors-date" class="lab-date"></p><button class="chip" id="explore-experiments" type="button">Explore experiments</button></div></header>
+        <div class="lab-layout" id="placement-workspace">
           <div class="visual-panel">
             <div class="terrain-head"><span>${copy.terrain}</span><div class="map-tools"><span class="terrain-sub">12 × 12 cells</span>${terrainToggle('sensor-terrain')}</div></div>
             <div id="sensor-maps" class="map-deck">
@@ -128,6 +128,7 @@ export function layout() {
             <button id="export-report" class="outlined">${copy.report} ${icon('download')}</button>
           </aside>
         </div>
+        <div id="research-workspace" hidden></div>
       </section>
     </div>
     <footer id="timeline" class="time-deck" aria-label="Historical timeline">
