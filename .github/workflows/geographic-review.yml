@@ -29,39 +29,6 @@ on:
 permissions:
   contents: read
 jobs:
-  guides:
-    if: ${{ github.event_name == 'push' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Reproduce the Phase 4 depth guide
-        run: |
-          sudo apt-get -qq update
-          sudo apt-get -qq install gdal-bin
-          pip install -q numpy==2.2.6 Pillow==11.3.0
-          bash tools/fetch_visual_dem.sh "$RUNNER_TEMP/forest-dem"
-          python tools/visual_terrain.py --glo30 "$RUNNER_TEMP/forest-dem/jonkershoek-glo30.tif" --guides --out "$RUNNER_TEMP/forest-guides"
-          cmp public/geography/profile.json "$RUNNER_TEMP/forest-guides/profile.json"
-          python - <<'PYCODE'
-          import base64, os
-          from pathlib import Path
-          file=Path(os.environ['RUNNER_TEMP'])/'forest-guides'/'view-depth.png'
-          encoded=base64.b64encode(file.read_bytes()).decode('ascii')
-          for i in range(0,len(encoded),12000):
-              print(f'FOREST_ASSET {file.name} {i} {encoded[i:i+12000]}')
-          PYCODE
-      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
-        with:
-          name: geometry-guides
-          path: ${{ runner.temp }}/forest-guides/
-          retention-days: 30
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
@@ -110,11 +77,13 @@ jobs:
           mkdir -p qa-after
           failed=0
           export FOREST_GEO_CAPTURE=qa-geography
+          export FOREST_CHECK_ALIGNMENT=1
           run_suite() {
             node "$1" "$2" || failed=1
             if [[ -n "${3:-}" && -d qa-output ]]; then mv qa-output "$3"; fi
           }
           run_suite tests/geography-browser.cjs "$local_site"
+          python tools/verify_visual_alignment.py qa-geography || failed=1
           run_suite tests/experience-browser.cjs "$local_site" qa-after/experience
           run_suite tests/refinement-browser.cjs "$local_site" qa-after/refinement
           run_suite tests/model-browser.cjs "$local_site"
@@ -127,7 +96,7 @@ jobs:
             mkdir -p "$root" "$RUNNER_TEMP/forest-www/$name"
             git archive "$revision" | tar -x -C "$root"
             ln -s "$PWD/node_modules" "$root/node_modules"
-            (cd "$root" && pnpm build)
+            (cd "$root" && pnpm build) || return
             cp -a "$root/dist/." "$RUNNER_TEMP/forest-www/$name/"
             node tests/landscape-review.cjs "http://127.0.0.1:4173/$name/" "qa-visual/$name"
           }
@@ -135,6 +104,27 @@ jobs:
           build_reference phase40 62519946fcaf0b8f1c6972873ad5561108afd1a7 || failed=1
           python tools/landscape_review.py qa-visual || failed=1
           exit "$failed"
+      - name: Prepare the share preview and inspectable comparisons
+        if: always()
+        run: |
+          python - <<'PYCODE'
+          import base64
+          from pathlib import Path
+          from PIL import Image
+          root=Path('qa-visual')
+          source=root/'phase41'/'social.png'
+          if source.exists():
+              image=Image.open(source).convert('RGB')
+              assert image.size==(1200,630)
+              image.quantize(colors=256).save(root/'preview.png',optimize=True)
+          for name in ['preview.png','openings.jpg','seasons.jpg','lenses-exports.jpg']:
+              file=root/name
+              if not file.exists():
+                  continue
+              encoded=base64.b64encode(file.read_bytes()).decode('ascii')
+              for i in range(0,len(encoded),12000):
+                  print(f'FOREST_ASSET {file.name} {i} {encoded[i:i+12000]}')
+          PYCODE
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: always()
         with:

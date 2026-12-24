@@ -38,6 +38,15 @@ add(.821,.977,.149,2);
 add(.287,.894,.144,0);
 add(.659,.864,.156,2);
 add(.922,.886,.176,0);
+// Distinct clumps root in openings between the foreground rock surfaces.
+add(.637,.817,.155,1);
+add(.681,.862,.143,1);
+add(.564,.877,.132,1);
+add(.576,.887,.152,2);
+add(.715,.916,.161,0);
+add(.721,.905,.115,1);
+add(.334,.884,.105,2);
+add(.357,.897,.083,1);
 plants.sort((a,b)=>a.y-b.y);
 
 const wood=['#484832','#515339','#646041','#595039','#6a6245'];
@@ -144,13 +153,13 @@ function shrub(c:CanvasRenderingContext2D,p:Plant,x:number,y:number,scale:number
       const ey=oy+branchPoint(dy,0,0,q,.53);
       const angle=side*(.66+r*.77)+lean+gust*(.11+r*.24);
       if(!twig){
-        const len=h*(.09+r*.085)*clamp(growthStage+(1-q)*.23)*(.96-q*.23);
+        const len=h*(.097+r*.092)*clamp(growthStage+(1-q)*.23)*(.96-q*.23);
         if(h>58&&i===2&&r>.41)woody(c,ex,ey,side*len*.60,-len*.24,.06,scale*.006,s.tilt);
         organ(c,atlas,3,ex,ey,len,.48+r*.36,angle,side<0);
       }else if(p.type===2){
         restioNode(c,ex,ey,h*(.071+r*.106)*(1-q*.48),gust,q,r);
       }else if(i>1&&blossom>.21){
-        heathTube(c,ex,ey,side,h*(.035+r*.022),r,blossom);
+        heathTube(c,ex,ey,side,h*(.044+r*.026),r,blossom);
         organ(c,atlas,5,ex,ey,h*(.071+r*.08),.38+r*.14,angle*.47,side<0);
       }else{
         organ(c,atlas,5,ex,ey,h*(.071+r*.08),.38+r*.14,angle*.48,side<0);
@@ -158,7 +167,7 @@ function shrub(c:CanvasRenderingContext2D,p:Plant,x:number,y:number,scale:number
     }
     const tx=ox+dx,ty=oy+dy;
     if(!twig&&scale>24&&s.tilt>.19){
-      const size=h*(.085+s.tilt*.098),open=clamp((blossom-.31)*1.62+growth*.14-s.birth*.20);
+      const size=h*(.098+s.tilt*.105),open=clamp((blossom-.31)*1.62+growth*.14-s.birth*.20);
       const old=blossom<.12&&s.tilt>.41;
       if(old)organ(c,atlas,2,tx,ty,size*.80,.94,dx/h*1.1,n%2===0);
       else if(blossom>.14){
@@ -215,7 +224,7 @@ export function paintBotany(c:CanvasRenderingContext2D,ground:Ground,w:number,h:
     const green=Number.isFinite(optical)?clamp(optical):.51;
     const drying=clamp(summer*.61+demand*.11+(1-green)*.18);
     const distance=clamp((p.y-.715)/.25);
-    let alpha=.40+.57*distance;
+    let alpha=.50+.49*distance;
     if(excluded){
       const dx=(x-excluded.x)/(excluded.width*.64+s*.37);
       const reaches=y>excluded.root-excluded.height&&y-s*.76<excluded.root+12;

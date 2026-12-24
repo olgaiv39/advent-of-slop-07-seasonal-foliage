@@ -3,6 +3,7 @@ const fs = require('node:fs/promises');
 const { chromium } = require(process.env.FOREST_PLAYWRIGHT || 'playwright');
 const site = process.argv[2];
 const result = process.env.FOREST_GEO_CAPTURE || 'qa-geography';
+const align=process.env.FOREST_CHECK_ALIGNMENT==='1';
 const viewportSizes = [[1440,900],[1280,800],[1024,768],[768,1024],[390,844],[375,667]];
 
 async function cadence(page) {
@@ -67,6 +68,10 @@ async function preview(browser) {
         await page.locator('#date').fill('2024-10-18');
       }
       await page.screenshot({path:`${result}/observe-${width}.jpg`,quality:85});
+      if(align) {
+        const bitmap=await page.locator('#landscape').evaluate(canvas=>canvas.toDataURL('image/png').split(',')[1]);
+        await fs.writeFile(`${result}/alignment-opening-${width}.png`,Buffer.from(bitmap,'base64'));
+      }
       const toggle=page.locator('#geo-toggle');
       if(touch)await toggle.tap();else {await toggle.focus();await page.keyboard.press('Enter');}
       await page.locator('#terrain-reveal').waitFor();
@@ -74,10 +79,13 @@ async function preview(browser) {
       assert.match(await page.locator('.geo-caption').first().textContent(),/18\.948° E.*119° true/);
       assert.equal(await page.locator('[aria-label*="aligned to the illustrated landscape"]').count(),1);
       const reveal=page.locator('#terrain-reveal');
+      const plate=page.locator('.geo-plate');
+      if(align)await plate.screenshot({path:`${result}/alignment-art-${width}.png`,scale:'css'});
       await reveal.focus();
       await page.keyboard.press('End');
       assert.equal(await page.locator('.geo-horizon').evaluate(el=>getComputedStyle(el).opacity),'1');
       assert.equal(await page.locator('#terrain-reveal-value').textContent(),'100%');
+      if(align)await plate.screenshot({path:`${result}/alignment-overlay-${width}.png`,scale:'css'});
       if(width===1440||width===390){
         await page.screenshot({path:`${result}/lens-${width}.jpg`,quality:87});
         await page.keyboard.press('Home');
