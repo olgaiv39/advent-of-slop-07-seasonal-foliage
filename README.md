@@ -28,3 +28,7 @@ The replay covers 2021–2025. The Jonkershoek field samples date from 2016–20
 ## How it was made
 
 Built with OpenAI Codex (GPT-6) on the official Advent template. Validation uses Python `unittest` and the template’s TypeScript/Vite build. Model token totals were unavailable.
+
+## Docker
+
+Run `docker compose up --build` to serve the production build locally. See the [Docker guide](docs/docker.md) for the port, development and validation commands.

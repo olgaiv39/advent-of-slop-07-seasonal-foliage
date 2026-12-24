@@ -1,0 +1,9 @@
+# Transitive wheels resolved with Python 3.12 from the archived-validation requirements.
+affine==3.0.1
+attrs==26.1.0
+certifi==2026.11.20
+click==8.5.1
+click-plugins==1.1.1.2
+cligj==0.7.2
+et-xmlfile==2.0.0
+pyparsing==3.3.4
