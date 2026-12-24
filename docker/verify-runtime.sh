@@ -19,7 +19,7 @@ docker compose exec -T web sh -ec '
     ! command -v python
     ! command -v pnpm
     touch /tmp/health-probe && rm /tmp/health-probe
-    if touch /usr/share/nginx/html/should-not-be-writable 2>/dev/null; then exit 1; fi
+    if touch /srv/site/should-not-be-writable 2>/dev/null; then exit 1; fi
 '
 test "$(curl -fsS "$base/healthz")" = ok
 echo 'health_response=ok' | tee -a "$metrics"
@@ -36,5 +36,5 @@ curl -fsSI "$base/preview.png" | grep -Eiq '^Content-Type: image/png'
 curl -fsSI "$base/ci-release.json" | grep -Eiq '^Content-Type: application/json'
 docker image inspect "$(docker inspect --format '{{.Image}}' "$id")" \
     --format 'image_bytes={{.Size}}{{println}}image_arch={{.Architecture}}' | tee -a "$metrics"
-docker compose exec -T web du -sk /usr/share/nginx/html | awk '{print "asset_kib=" $1}' | tee -a "$metrics"
+docker compose exec -T web du -sk /srv/site | awk '{print "asset_kib=" $1}' | tee -a "$metrics"
 docker stats --no-stream --format 'memory_usage={{.MemUsage}}' "$id" | tee -a "$metrics"

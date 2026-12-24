@@ -38,7 +38,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY pipeline/requirements.txt docker/research-constraints.txt /tmp/
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
-    python -m pip install --only-binary=:all: -r /tmp/requirements.txt -c /tmp/research-constraints.txt
+    python -m pip install --only-binary=:all: -r /tmp/requirements.txt -c /tmp/research-constraints.txt Pillow==11.3.0
 COPY --from=base /usr/local/bin/node /usr/local/bin/node
 COPY --from=base /usr/local/lib/node_modules/pnpm /usr/local/lib/node_modules/pnpm
 RUN ln -s /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs /usr/local/bin/pnpm
@@ -49,7 +49,7 @@ CMD ["sh", "docker/research.sh"]
 
 FROM nginx/nginx-unprivileged:1.30.9-alpine@sha256:b21a4fb0c5ab736b3f6f6f268d1b99880a1e5b3d45bab58791280ec317aaa25d AS production
 COPY docker/nginx.conf /etc/nginx/nginx.conf
-COPY --from=build /workspace/dist/ /usr/share/nginx/html/
+COPY --from=build /workspace/dist/ /srv/site/
 USER 101:101
 EXPOSE 8080
 STOPSIGNAL SIGQUIT
