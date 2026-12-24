@@ -251,7 +251,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     const e=d.forcing;
     el('research-forcing').textContent=`Daily forcing · rain ${e.rainMm??'—'} mm · VPD ${e.vpdKpa??'—'} kPa · shallow soil water ${e.soilWater??'—'} m³/m³. ${layerInfo[d.layer].origin}`;
     const list=el('research-site-controls').querySelector('div')!;
-    list.innerHTML=d.sensors.length?d.sensors.map(s=>`<label title="${s.latitude.toFixed(5)}° N, ${s.longitude.toFixed(5)}° E"><input type="checkbox" data-offline="${s.cell}" ${f.offline.includes(s.cell)?'checked':''}> #${s.cell}</label>`).join(''):'No installed sensors.';
+    list.innerHTML=d.sensors.length?d.sensors.map(s=>`<label title="${s.latitude.toFixed(5)}°, ${s.longitude.toFixed(5)}°"><input type="checkbox" data-offline="${s.cell}" ${f.offline.includes(s.cell)?'checked':''}> #${s.cell}</label>`).join(''):'No installed sensors.';
   }
   function comparison() {
     const {baseline,degraded,relativeDegradation}=result;
@@ -305,7 +305,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   }
 
   function apply(next:Configuration,updateFields=true) {
-    window.clearTimeout(queued);cancel();
+    window.clearTimeout(queued);queued=0;cancel();
     active=next;
     if(next.method!=='gp')spread=false;
     result=runExperiment(sim,settings,active);
@@ -317,7 +317,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     comparison();refreshRuns();
   }
   function run(kind:StudyKind) {
-    cancel();
+    flushFailures();cancel();
     if(kind==='calibration'&&active.method!=='gp'){status('Select Gaussian process to calculate interval coverage.');return;}
     const key=kind+experimentFragment(active),stored=cache.get(key);
     const save=(data:BudgetStudy|CalibrationStudy|SensitivityStudy)=>{
@@ -357,6 +357,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   el('r-placement').addEventListener('change',()=>{field('r-cells').disabled=value('r-placement')!=='manual';});
   el<HTMLFormElement>('research-config-form').addEventListener('submit',e=>{
     e.preventDefault();
+    flushFailures();
     try {
       const placement=value('r-placement') as Plan|'manual',date=value('r-date'),scenario=value('r-scenario') as ScenarioId;
       const budget=Number(value('r-budget')) as SensorBudget,seed=number('r-seed');
@@ -370,7 +371,11 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     } catch(error){status(error instanceof Error?error.message:'Could not apply configuration.');}
   });
 
+  function flushFailures() {
+    if(queued) { window.clearTimeout(queued);applyFailures(); }
+  }
   function applyFailures() {
+    queued=0;
     const checks=failIds.map(id=>field(id)).filter(control=>!control.validity.valid);
     if(checks.length){status('Enter failure settings in the displayed ranges.');return;}
     const f:Failure={
@@ -400,6 +405,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   function baseUrl(){return location.origin+location.pathname;}
   function fragment(){return experimentFragment(active)+(guide?'&guide='+guide:'')+(tab!=='reliability'?'&view='+tab:'');}
   on('research-share',()=>{
+    flushFailures();
     const url=baseUrl()+fragment();
     void Promise.resolve().then(()=>navigator.clipboard.writeText(url)).then(()=>{
       el('research-share-address').hidden=true;status('Experiment link copied.');
@@ -408,7 +414,9 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
       status('Copy the selected link to share this configuration.');
     });
   });
-  on('research-config-export',()=>download('jonkershoek-experiment.json',JSON.stringify(active,null,2),'application/json'));
+  on('research-config-export',()=>{
+    flushFailures();download('jonkershoek-experiment.json',JSON.stringify(active,null,2),'application/json');
+  });
   on('research-import',()=>field('research-file').click());
   field('research-file').addEventListener('change',async()=>{
     const input=field('research-file'),file=input.files?.[0];
@@ -423,9 +431,15 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     } catch(error){status(error instanceof Error?error.message:'Could not import an experiment.');}
     finally{input.value='';}
   });
-  on('research-csv',()=>download('jonkershoek-results.csv',experimentCsv(titleNow(),active,result,sim.grid),'text/csv;charset=utf-8'));
-  on('research-json',()=>download('jonkershoek-results.json',JSON.stringify(evidence(titleNow(),active,result,studies),null,2),'application/json'));
-  on('research-report',()=>download('jonkershoek-report.html',reportHtml(titleNow(),active,result,sim.grid,studies,baseUrl()),'text/html;charset=utf-8'));
+  on('research-csv',()=>{
+    flushFailures();download('jonkershoek-results.csv',experimentCsv(titleNow(),active,result,sim.grid),'text/csv;charset=utf-8');
+  });
+  on('research-json',()=>{
+    flushFailures();download('jonkershoek-results.json',JSON.stringify(evidence(titleNow(),active,result,studies),null,2),'application/json');
+  });
+  on('research-report',()=>{
+    flushFailures();download('jonkershoek-report.html',reportHtml(titleNow(),active,result,sim.grid,studies,baseUrl()),'text/html;charset=utf-8');
+  });
 
   function paintNotebook() {
     const list=el('research-notebook-list');
@@ -447,6 +461,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     paintNotebook();
   }
   on('research-save',()=>{
+    flushFailures();
     const edit=notebook.find(n=>n.id===id);
     if(!edit&&notebook.length>=40){status('Notebook is full. Export or delete a saved entry before adding another.');return;}
     title=titleNow();
@@ -454,6 +469,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
       title,created:edit?.created??new Date().toISOString(),configuration:structuredClone(active)};
     id=entry.id;put('research-name',title);
     notebook=[entry,...notebook.filter(n=>n.id!==id)];
+    invalidateComparison();
     writeNotebook('Experiment saved to this browser.');
   });
   el('research-notebook-list').addEventListener('click',e=>{
@@ -537,6 +553,6 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
         el('research-title').scrollIntoView({block:'start',behavior:'instant'});
       }
     },
-    close(){cancel();if(initialized)refreshRuns();}
+    close(){if(initialized){flushFailures();cancel();refreshRuns();}}
   };
 }

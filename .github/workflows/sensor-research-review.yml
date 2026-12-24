@@ -57,11 +57,10 @@ jobs:
       - name: Record reviewed feature commit objects
         if: always()
         run: |
-          git fetch --depth=2 origin feature/reproducible-sensor-research
-          printf 'FEATURE_TIP='
-          git cat-file commit FETCH_HEAD | base64 -w0
-          printf '\nFEATURE_PARENT='
-          git cat-file commit FETCH_HEAD^ | base64 -w0
+          git fetch --depth=30 origin feature/reproducible-sensor-research
+          test "$(git rev-parse FETCH_HEAD)" = "d346608e0115f4ea078ef95e9dc16fd7db16e150"
+          printf 'FEATURE_META_PACK='
+          git rev-list --objects --filter=blob:none FETCH_HEAD ^bfdac461925e033152fe535aadaee19ebe439a42 | cut -d ' ' -f1 | git pack-objects --stdout | base64 -w0
           printf '\n'
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: always()
@@ -75,13 +74,3 @@ jobs:
           name: forest-research-browser-evidence
           path: qa-output/
           retention-days: 14
-      - name: Save review screenshots outside the feature branch
-        if: always()
-        run: |
-          if ! compgen -G "qa-output/research-*.jpg" >/dev/null; then exit 0; fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add qa-output/research-*.jpg
-          git diff --cached --quiet && exit 0
-          git commit -m 'Capture the Phase 4 browser research workspace'
-          git push origin HEAD:sensor-research-review
