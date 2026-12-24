@@ -10,6 +10,7 @@ const errors = [];
 async function run(browser, viewport, touch) {
   const context = await browser.newContext({viewport,hasTouch:touch,isMobile:touch,reducedMotion:'reduce'});
   const page = await context.newPage();
+  page.setDefaultTimeout(9000);
   const local = url => url.startsWith(base.origin+'/');
   page.on('pageerror',error=>errors.push(error.message));
   page.on('response',response=>{
@@ -44,7 +45,7 @@ async function run(browser, viewport, touch) {
 
 (async()=>{
   await fs.mkdir(out,{recursive:true});
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({executablePath:process.env.CHROME_BIN || undefined});
   try {
     await run(browser,{width:1440,height:900},false);
     if(config.profile!=='BASIC')await run(browser,{width:390,height:844},true);

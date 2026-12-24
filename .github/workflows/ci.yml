@@ -61,8 +61,13 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/ci-playwright" --no-save --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
           export NODE_PATH="$RUNNER_TEMP/ci-playwright/node_modules"
-          "$RUNNER_TEMP/ci-playwright/node_modules/.bin/playwright" install --with-deps chromium
-          export CHROME_BIN="$(node -p "require('playwright').chromium.executablePath()")"
+          CHROME_BIN="$(command -v google-chrome || true)"
+          if [ -z "$CHROME_BIN" ]; then
+            "$RUNNER_TEMP/ci-playwright/node_modules/.bin/playwright" install chromium
+            CHROME_BIN="$(node -p "require('playwright').chromium.executablePath()")"
+          fi
+          export CHROME_BIN
+          "$CHROME_BIN" --version
           export FOREST_PLAYWRIGHT="$NODE_PATH/playwright" FOREST_CHROMIUM="$CHROME_BIN"
           name="${GITHUB_REPOSITORY##*/}"
           mkdir -p "$RUNNER_TEMP/site/$name" qa-output
