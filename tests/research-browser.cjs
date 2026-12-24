@@ -42,13 +42,17 @@ async function waitText(page,id,query) {
       await mode(p,'sensors');
       await click(p,'explore-experiments');
       await p.waitForSelector('#research-title');
+      assert(await p.locator('#sensors-date').isHidden());
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
       await openGuide(p,'green');
       assert.match(await text(p,'research-guide-note'),/0\.5229 → 0\.5229.*0\.2137 → 0\.1482/s);
       await openGuide(p,'silence');
       assert.match(await text(p,'research-guide-note'),/15 → \d+ active sensors/);
       assert.match(await text(p,'research-comparison'),/fixed evaluation cells/);
-      if(width===390)await shot(p,'research-mobile');
+      if(width===390){
+        assert.equal(await p.locator('#research-failure').getAttribute('open'),null);
+        await shot(p,'research-mobile');
+      }
       if(width!==1440){await ctx.close();continue;}
       await shot(p,'research-reliability');
       await p.locator('#r-dropout').fill('100');

@@ -48,7 +48,7 @@
 .research-notebook li { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px; padding:7px 0; border-top:1px solid var(--line,#b4b19b); }
 .research-notebook small { display:block; }
 .research-export { margin-top:10px; }
-#app[data-mode=sensors][data-research] #timeline { display:none; }
+#app[data-mode=sensors][data-research] #timeline, #app[data-mode=sensors][data-research] #sensors-date { display:none; }
 @media(max-width:780px) {
   .research-guides { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .research-pair,.research-diagnostics { grid-template-columns:minmax(0,1fr); }

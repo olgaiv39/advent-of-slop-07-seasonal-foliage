@@ -511,7 +511,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     guide=idValue;id=null;title=g.name;
     original=configuration(sim,settings,guidedSelection(idValue));apply(original);
     const next=idValue==='budget'?'budget':idValue==='uncertainty'?'calibration':'reliability';
-    el<HTMLDetailsElement>('research-failure').open=idValue==='silence';
+    el<HTMLDetailsElement>('research-failure').open=idValue==='silence'&&matchMedia('(min-width: 781px)').matches;
     changeTab(next);
     if(next!=='reliability')run(next);
     else status('Guided experiment loaded.');
@@ -537,7 +537,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
           const targetTab=extras.get('view');
           guide=g?.id??null;id=null;title=g?.name??'Shared experiment';original=config;
           apply(config);
-          el<HTMLDetailsElement>('research-failure').open=guide==='silence';
+          el<HTMLDetailsElement>('research-failure').open=guide==='silence'&&matchMedia('(min-width: 781px)').matches;
           const next=targetTab&&Object.hasOwn(tabs,targetTab)?targetTab as Tab:'reliability';
           changeTab(next);
           status('Shared configuration loaded as an unsaved draft.');

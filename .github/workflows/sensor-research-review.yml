@@ -58,10 +58,13 @@ jobs:
         if: always()
         run: |
           git fetch --depth=30 origin feature/reproducible-sensor-research
-          test "$(git rev-parse FETCH_HEAD)" = "d346608e0115f4ea078ef95e9dc16fd7db16e150"
-          printf 'FEATURE_META_PACK='
-          git rev-list --objects --filter=blob:none FETCH_HEAD ^bfdac461925e033152fe535aadaee19ebe439a42 | cut -d ' ' -f1 | git pack-objects --stdout | base64 -w0
-          printf '\n'
+          test "$(git rev-parse FETCH_HEAD)" = "c3aced5926387098d2a81d22dccd1d62e4a7e1cb"
+          git rev-list --objects --filter=blob:none FETCH_HEAD ^bfdac461925e033152fe535aadaee19ebe439a42 | cut -d ' ' -f1 | git pack-objects --stdout | base64 -w 12000 | sed 's/^/FEATURE_META_PACK=/'
+          for name in research-mobile research-reliability; do
+            if test -f "qa-output/$name.jpg"; then
+              base64 -w 12000 "qa-output/$name.jpg" | sed "s/^/REVIEW_SHOT=$name:/"
+            fi
+          done
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: always()
         with:
