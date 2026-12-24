@@ -1,0 +1,25 @@
+name: Synchronize released source
+on:
+  push:
+    branches: [sensor-research-review]
+    paths: [.github/workflows/sensor-research-review.yml]
+permissions:
+  contents: write
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - run: |
+          git branch research-base bfdac461925e033152fe535aadaee19ebe439a42
+          git bundle create /tmp/research-base.bundle research-base ^85cd83c8545f0e20cb8603031d37b26533b0ba8c
+          mkdir -p .review-data
+          split -b 500000 /tmp/research-base.bundle .review-data/source-
+          ls .review-data
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add .review-data
+          git commit -m 'Transfer released source for workspace synchronization'
+          git push origin HEAD:sensor-research-review
