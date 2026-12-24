@@ -369,8 +369,8 @@ select,input[type=date] {
   .scene-actions {margin-left:auto;justify-content:flex-end;gap:5px}
   .glass {min-height:41px;font-size:.75rem;padding:6px 9px}
   .glass.icon-button {width:41px}
-  .specimen {top:9px;left:12px;right:12px;width:auto;max-width:330px}
-  .specimen-note {padding:12px 13px;background:#202e24d9}
+  .specimen {top:9px;bottom:94px;left:12px;right:12px;width:auto;max-width:330px;pointer-events:none}
+  .specimen-note {padding:12px 13px;background:#202e24d9;max-height:100%;overflow:auto;pointer-events:auto}
   .specimen h2 {font-size:1.7rem}
   .specimen p {font-size:.75rem;margin-bottom:6px}
   .specimen p.latin {font-size:.86rem}

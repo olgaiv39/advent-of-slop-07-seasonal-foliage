@@ -6,7 +6,18 @@ const result = process.env.FOREST_GEO_CAPTURE || 'qa-geography';
 const viewportSizes = [[1440,900],[1280,800],[1024,768],[768,1024],[390,844],[375,667]];
 
 async function cadence(page) {
-  return page.evaluate(async () => {
+  return page.evaluateasync function preview(browser) {
+  const page = await browser.newPage({viewport:{width:1200,height:760},reducedMotion:'reduce'});
+  try {
+    await page.goto(site);
+    await page.locator('#app[data-ready=true]').waitFor();
+    await page.addStyleTag({content:'.scene{height:630px;min-height:630px;max-height:630px}.scene-actions{display:none}'});
+    await page.waitForLoadState('networkidle');
+    await page.locator('.scene').screenshot({path:`${result}/social-source.png`});
+  } finally {await page.close();}
+}
+
+(async () => {
     const app = document.querySelector('#app');
     const before = Number(app.dataset.renderCount);
     const start = performance.now();
@@ -20,6 +31,7 @@ async function cadence(page) {
   const browser = await chromium.launch({executablePath:process.env.FOREST_CHROMIUM || undefined});
   console.log('GEOGRAPHY_CHROMIUM', browser.version());
   try {
+    await preview(browser);
     for (const [width,height] of viewportSizes) {
       const touch=width<641;
       const context=await browser.newContext({viewport:{width,height},isMobile:touch,hasTouch:touch,reducedMotion:'reduce'});
@@ -30,6 +42,19 @@ async function cadence(page) {
       await page.locator('#app[data-ready=true]').waitFor();
       await page.waitForLoadState('networkidle');
       assert.equal(await page.locator('#geo-toggle').getAttribute('aria-expanded'),'false');
+      if(width===1440){
+        for(const [date,season,caption] of [
+          ['2024-12-01','Summer',/Summer hold/],
+          ['2024-03-01','Autumn',/Autumn transition/],
+          ['2024-06-01','Winter',/Winter renewal/],
+          ['2024-09-01','Spring',/Spring growth/],
+        ]){
+          await page.locator('#date').fill(date);
+          assert.equal(await page.locator('#active-season').textContent(),season);
+          assert.match(await page.locator('#ecology-caption').textContent(),caption);
+        }
+        await page.locator('#date').fill('2024-10-18');
+      }
       await page.screenshot({path:`${result}/observe-${width}.jpg`,quality:85});
       const toggle=page.locator('#geo-toggle');
       if(touch)await toggle.tap();else {await toggle.focus();await page.keyboard.press('Enter');}

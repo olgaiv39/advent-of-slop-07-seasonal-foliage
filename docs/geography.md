@@ -15,4 +15,6 @@ The window covers protected mountains, the lower valley, forestry and agricultur
 
 The Orrling photograph is a July/August landscape reference from an unspecified point on the Jonkershoek trail. Compare its converging slopes and atmospheric depth with the rendered scene. Registration to this virtual camera is unverified. Photograph © Orrling, CC BY-SA 3.0. The municipal and CapeNature documents are used as map and landscape references. Reference photographs are not included in the repository or site. [Orrling’s Jonkershoek photograph](https://commons.wikimedia.org/wiki/File:Jonkershoek.jpg) · [Photo licence](https://creativecommons.org/licenses/by-sa/3.0/)
 
+Stellenbosch University’s catchment photograph provides a second reference for tonal layering and a vegetated stream corridor under cloud. Its camera position is also unverified. [School for Climate Studies catchment photograph](https://climate.sun.ac.za/uncategorized/new-dataset-will-support-global-scale-analysis-of-climate-trends-in-river-flow/)
+
 See [Terrain reconstruction](terrain-reconstruction.md) for elevation provenance, projection, camera parameters and uncertainty.

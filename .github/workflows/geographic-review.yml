@@ -31,14 +31,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - name: Reproduce visual terrain from public GLO-30
-        run: |
-          sudo apt-get -qq update
-          sudo apt-get -qq install gdal-bin
-          pip install -q -r pipeline/requirements.txt Pillow==11.3.0
-          bash tools/fetch_visual_dem.sh "$RUNNER_TEMP/forest-dem"
-          python tools/visual_terrain.py --glo30 "$RUNNER_TEMP/forest-dem/jonkershoek-glo30.tif"
-          sha256sum public/geography/*
+      - run: pip install -q -r pipeline/requirements.txt Pillow==11.3.0
       - name: Build and verify science
         run: |
           pnpm install --frozen-lockfile
@@ -64,15 +57,22 @@ jobs:
           trap 'kill $!' EXIT
           local_site="http://127.0.0.1:4173/$path/"
           curl --retry 5 --retry-connrefused --retry-delay 1 -fsS "$local_site" -o /dev/null
-          FOREST_GEO_CAPTURE=qa-geography node tests/geography-browser.cjs "$local_site"
-          node tests/experience-browser.cjs "$local_site"
-          mkdir -p qa-after
-          mv qa-output qa-after/experience
-          node tests/refinement-browser.cjs "$local_site"
-          node tests/model-browser.cjs "$local_site"
-          node tests/research-browser.cjs "$local_site"
-          node tests/experience-browser.cjs "$VITE_SITE_URL/"
-          mv qa-output qa-before
+          mkdir -p qa-after qa-before
+          failed=0
+          export FOREST_GEO_CAPTURE=qa-geography
+          run_suite() {
+            node "$1" "$2" || failed=1
+            if [[ -n "${3:-}" && -d qa-output ]]; then mv qa-output "$3"; fi
+          }
+          run_suite tests/geography-browser.cjs "$local_site"
+          run_suite tests/experience-browser.cjs "$local_site" qa-after/experience
+          run_suite tests/refinement-browser.cjs "$local_site" qa-after/refinement
+          run_suite tests/model-browser.cjs "$local_site"
+          run_suite tests/research-browser.cjs "$local_site" qa-after/research
+          run_suite tests/experience-browser.cjs "$VITE_SITE_URL/" qa-before/experience
+          run_suite tests/research-browser.cjs "$VITE_SITE_URL/" qa-before/research
+          curl -fsS "$VITE_SITE_URL/preview.png" -o qa-before/social-preview.png || failed=1
+          exit "$failed"
       - name: Prepare review assets
         if: always()
         run: |
@@ -82,15 +82,17 @@ jobs:
           from PIL import Image, ImageOps, ImageDraw
           root=Path('qa-geography')
           root.mkdir(exist_ok=True)
-          preview=Path('qa-after/experience/preview.png')
-          if not preview.exists():
-              preview=Path('qa-output/preview.png')
+          preview=root/'social-source.png'
           if preview.exists():
               image=Image.open(preview).convert('RGB')
               assert image.size==(1200,630)
-              image.quantize(colors=256).save(root/'preview.png',optimize=True)
+              output=root/'preview.png'
+              image.quantize(colors=256).save(output,optimize=True)
+              encoded=base64.b64encode(output.read_bytes()).decode('ascii')
+              for i in range(0,len(encoded),12000):
+                  print(f'FOREST_ASSET preview.png {i} {encoded[i:i+12000]}')
           captures=list(sorted(root.glob('*.jpg')))
-          for folder in ['qa-before','qa-after/experience','qa-output']:
+          for folder in ['qa-before/experience','qa-after/experience']:
               captures.extend(sorted(Path(folder).glob('0[1-7]-*.jpg')))
           if captures:
               sheet=Image.new('RGB',(960,210*((len(captures)+2)//3)), '#ede6d7')
@@ -101,11 +103,6 @@ jobs:
                   sheet.paste(thumb,(x+(320-thumb.width)//2,y+5))
                   text.text((x+5,y+193),f'{path.parent.name}/{path.stem}',fill='#203529')
               sheet.save(root/'contact.jpg',quality=78,optimize=True)
-          for path in [*Path('public/geography').glob('*'),root/'contact.jpg',root/'preview.png']:
-              if path.is_file():
-                  encoded=base64.b64encode(path.read_bytes()).decode('ascii')
-                  for i in range(0,len(encoded),12000):
-                      print(f'FOREST_ASSET {path.name} {i} {encoded[i:i+12000]}')
           PY
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: always()
@@ -115,7 +112,5 @@ jobs:
             qa-geography/
             qa-after/
             qa-before/
-            qa-output/
-            qa-refinement/
             public/geography/
           retention-days: 30

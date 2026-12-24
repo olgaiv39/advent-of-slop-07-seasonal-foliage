@@ -30,9 +30,10 @@ for(const [x,y,dx,dy,count,type] of patches)for(let i=0;i<count;i++){
   const u=(rng()+rng()-1),v=(rng()+rng()-1),yy=y+v*dy;
   add(clamp(x+u*dx,.012,.992),yy,(.023+.099*clamp((yy-.72)/.25)**1.7)*(.48+rng()*.63),i%4===0?(type+1)%3:type);
 }
-add(.757,.898,.226,0);
-add(.574,.907,.124,1);
-add(.889,.897,.163,2);
+add(.764,.841,.235,0);
+add(.603,.825,.183,1);
+add(.889,.872,.183,2);
+add(.491,.868,.149,2);
 add(.821,.977,.149,2);
 add(.287,.894,.144,0);
 add(.659,.864,.156,2);
@@ -79,7 +80,7 @@ function heathTube(c:CanvasRenderingContext2D,x:number,y:number,side:number,len:
   c.strokeStyle='#7b7656';
   c.lineWidth=Math.max(.32,len*.10);
   c.beginPath();c.moveTo(x,y);c.lineTo(x+side*len*.61,y+len*.05);c.stroke();
-  c.strokeStyle=seed>.6?'#dfb5a4':'#c48c83';
+  c.strokeStyle=seed>.6?'#e7c3ad':'#d1978c';
   c.lineWidth=Math.max(.55,len*.27*bloom);
   c.beginPath();c.moveTo(x+side*len*.61,y+len*.05);
   c.quadraticCurveTo(x+side*len*.83,y+len*.22,x+side*len*.85,y+len*.78);c.stroke();
