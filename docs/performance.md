@@ -29,3 +29,9 @@ CPU-only Node.js 18.13.0 on Darwin 21.6.0 (Intel Core i7-6820HQ at 2.70 GHz, 8 l
 | 8 seeds × 4 strategies × 6 budgets | 5 | 586 ms | 567–649 ms |
 | Calibration and held-out diagnostics | 5 | 348 ms | 288–354 ms |
 | 10 one-at-a-time endpoints and 12 joint draws | 5 | 1129 ms | 1007–1316 ms |
+
+## Geographic fidelity
+
+Terrain geometry and material shading run offline. The opening loads a 66,272-byte WebP, replacing the 443,068-byte original panorama. The Geographic Lens optionally loads a 7,434-byte overview and a 4,823-byte terrain profile. Those three assets total 78,529 bytes. The browser reuses the decoded plate, caches individual small-plant drawings, caps canvas pixel density and pauses the animation in background tabs. Geographic Lens uses precomputed geometry and performs only a visual opacity change when the comparison slider moves.
+
+The target is about 30 fps on desktop and a responsive phone-sized view. The Chrome CI viewport runs use Ubuntu and software-compatible Canvas 2D. Physical Intel MacBook browser frame rates and phone measurements remain unverified.

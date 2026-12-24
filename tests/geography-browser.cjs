@@ -6,7 +6,16 @@ const result = process.env.FOREST_GEO_CAPTURE || 'qa-geography';
 const viewportSizes = [[1440,900],[1280,800],[1024,768],[768,1024],[390,844],[375,667]];
 
 async function cadence(page) {
-  return page.evaluateasync function preview(browser) {
+  return page.evaluate(async () => {
+    const app = document.querySelector('#app');
+    const before = Number(app.dataset.renderCount);
+    const start = performance.now();
+    await new Promise(resolve => setTimeout(resolve, 4200));
+    return {frames: Number(app.dataset.renderCount)-before, seconds:(performance.now()-start)/1000};
+  });
+}
+
+async function preview(browser) {
   const page = await browser.newPage({viewport:{width:1200,height:760},reducedMotion:'reduce'});
   try {
     await page.goto(site);
@@ -17,14 +26,6 @@ async function cadence(page) {
   } finally {await page.close();}
 }
 
-(async () => {
-    const app = document.querySelector('#app');
-    const before = Number(app.dataset.renderCount);
-    const start = performance.now();
-    await new Promise(resolve => setTimeout(resolve, 4200));
-    return {frames: Number(app.dataset.renderCount)-before, seconds:(performance.now()-start)/1000};
-  });
-}
 
 (async () => {
   await fs.mkdir(result, {recursive:true});

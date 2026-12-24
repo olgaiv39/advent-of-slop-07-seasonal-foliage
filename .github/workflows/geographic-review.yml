@@ -69,8 +69,10 @@ jobs:
           run_suite tests/refinement-browser.cjs "$local_site" qa-after/refinement
           run_suite tests/model-browser.cjs "$local_site"
           run_suite tests/research-browser.cjs "$local_site" qa-after/research
+          echo "Deployed baseline checks"
           run_suite tests/experience-browser.cjs "$VITE_SITE_URL/" qa-before/experience
           run_suite tests/research-browser.cjs "$VITE_SITE_URL/" qa-before/research
+          run_suite tests/model-browser.cjs "$VITE_SITE_URL/"
           curl -fsS "$VITE_SITE_URL/preview.png" -o qa-before/social-preview.png || failed=1
           exit "$failed"
       - name: Prepare review assets
@@ -83,14 +85,12 @@ jobs:
           root=Path('qa-geography')
           root.mkdir(exist_ok=True)
           preview=root/'social-source.png'
+          if not preview.exists():
+              preview=Path('qa-after/experience/preview.png')
           if preview.exists():
               image=Image.open(preview).convert('RGB')
               assert image.size==(1200,630)
-              output=root/'preview.png'
-              image.quantize(colors=256).save(output,optimize=True)
-              encoded=base64.b64encode(output.read_bytes()).decode('ascii')
-              for i in range(0,len(encoded),12000):
-                  print(f'FOREST_ASSET preview.png {i} {encoded[i:i+12000]}')
+              image.quantize(colors=256).save(root/'preview.png',optimize=True)
           captures=list(sorted(root.glob('*.jpg')))
           for folder in ['qa-before/experience','qa-after/experience']:
               captures.extend(sorted(Path(folder).glob('0[1-7]-*.jpg')))
@@ -101,8 +101,25 @@ jobs:
                   x,y=i%3*320,i//3*210
                   thumb=ImageOps.contain(Image.open(path).convert('RGB'),(310,185))
                   sheet.paste(thumb,(x+(320-thumb.width)//2,y+5))
-                  text.text((x+5,y+193),f'{path.parent.name}/{path.stem}',fill='#203529')
+                  text.text((x+5,y+193),f'{path.parts[0]}/{path.stem}',fill='#203529')
               sheet.save(root/'contact.jpg',quality=78,optimize=True)
+          before,after=map(Path,['qa-before/experience','qa-after/experience'])
+          pairs=[(p,after/p.name) for p in sorted(before.glob('0[1-4]-*.jpg')) if (after/p.name).exists()]
+          if pairs:
+              sheet=Image.new('RGB',(960,332*len(pairs)), '#ede6d7')
+              text=ImageDraw.Draw(sheet)
+              for i,(left,right) in enumerate(pairs):
+                  for col,(label,path) in enumerate([('Deployed baseline',left),('Phase 4',right)]):
+                      x,y=col*480,i*332
+                      thumb=ImageOps.contain(Image.open(path).convert('RGB'),(470,304))
+                      sheet.paste(thumb,(x+(480-thumb.width)//2,y+5))
+                      text.text((x+8,y+312),f'{label} / {path.stem}',fill='#203529')
+              sheet.save(root/'before-after.jpg',quality=87,optimize=True)
+          for path in [root/'preview.png',root/'before-after.jpg',root/'contact.jpg']:
+              if path.exists():
+                  data=base64.b64encode(path.read_bytes()).decode('ascii')
+                  for i in range(0,len(data),12000):
+                      print(f'FOREST_ASSET {path.name} {i} {data[i:i+12000]}')
           PY
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: always()
