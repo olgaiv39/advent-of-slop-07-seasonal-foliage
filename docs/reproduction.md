@@ -29,3 +29,9 @@ pnpm test:model
 ```
 
 To rerun the focused historical acquisition against current catalogues, use `python -m pipeline.historical --out /tmp/forest-historical-match.json`. Its cached source requests may be reused. Passing that output as `--match` to `python -m pipeline.exploratory` runs the same evaluation on the refreshed data. Pass `--out` to preserve the released comparison.
+
+## Reproduce a sensor research trial
+
+Open **Place the Sensors → Explore experiments** and load a guide, a full shared link or a configuration JSON. [Protocol, schemas and tolerances](experiments.md) · [Exports](export-schema.md)
+
+`pnpm test:model` runs the original model and sensor regression tests plus versioned configuration, failure, budget, calibration, sensitivity, export and notebook tests. With Playwright available, serve the built site and run `node tests/research-browser.cjs <site URL>`. The original `pipeline.exploratory --check` and `pipeline/benchmark.mjs --check` remain independent regression checks on the historical regression and earlier synthetic benchmark.

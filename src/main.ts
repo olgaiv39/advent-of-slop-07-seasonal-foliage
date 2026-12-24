@@ -11,6 +11,7 @@ import type { Relief } from './experience/terrain.js';
 import { benchmarkLegend, drawBenchmark, historyChart } from './experience/charts.js';
 import type { Benchmark, History } from './experience/charts.js';
 import { icon } from './experience/icons.js';
+import type { mountResearch } from './experience/research.js';
 
 const byId=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const app=byId('app');
@@ -39,7 +40,7 @@ function restore():State {
     if(!saved)return {...defaults};
     resumed=true;
     const date=typeof saved.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(saved.date)&&dateNum(saved.date)>=start&&dateNum(saved.date)<=end&&iso(dateNum(saved.date))===saved.date?saved.date:openingDate;
-    const budget=saved.budget&&sensorBudgets.includes(saved.budget)?saved.budget:defaults.budget;
+    const budget=saved.budget&&sensorBudgets.some(n=>n===saved.budget)?saved.budget:defaults.budget;
     const sensors=Array.isArray(saved.sensors)?[...new Set(saved.sensors.filter(n=>Number.isInteger(n)&&n>=0&&n<144))].slice(0,budget):[];
     return {date,budget,sensors,scenario:saved.scenario&&Object.hasOwn(scenarioNames,saved.scenario)?saved.scenario:'historical',
       cell:typeof saved.cell==='number'&&Number.isInteger(saved.cell)&&saved.cell>=0&&saved.cell<144?saved.cell:65,
@@ -54,6 +55,7 @@ function save(){try{localStorage.setItem(storeKey,JSON.stringify(state));}catch{
 function select(id:string,text:string|number){byId<HTMLSelectElement>(id).value=String(text);}
 function pressed(id:string,on:boolean){byId(id).setAttribute('aria-pressed',String(on));}
 function announce(message:string){status.textContent=message;}
+let research:ReturnType<typeof mountResearch>|undefined, researchRequest=0;
 let mode:Mode='observe',playing=!motion.matches&&!resumed,quiet=false,sound=false;
 let lens:number|null=null,sync=false,sensorViewUncertainty=false;
 let moving=false,moveFrom:number|null=null, strategy:'manual'|Strategy='manual',competing:''|Strategy='';
@@ -73,6 +75,7 @@ const expandedHistory=historyChart(byId<HTMLCanvasElement>('wide-trend'),byId('w
 const epochYear=(date:string)=>Number(date.slice(0,4));
 
 function setMode(next:Mode){
+  if(next!=='sensors')closeResearch(false);
   if(mode!==next&&next!=='observe')playing=false;
   mode=next;
   app.dataset.mode=next;
@@ -81,6 +84,50 @@ function setMode(next:Mode){
   window.scrollTo({top:0,behavior:'instant'});
   render();
 }
+function closeResearch(focus:boolean) {
+  researchRequest++;
+  if(!app.hasAttribute('data-research'))return;
+  research?.close();
+  app.removeAttribute('data-research');
+  byId('research-workspace').hidden=true;
+  byId('placement-workspace').hidden=false;
+  byId('explore-experiments').hidden=false;
+  if(focus) {
+    if(location.hash==='#experiments'||location.hash.startsWith('#experiment='))
+      history.replaceState(null,'',location.pathname+location.search);
+    byId('explore-experiments').focus();
+  }
+}
+async function openResearch(fragment='') {
+  if(!ready)return;
+  const request=++researchRequest;
+  try {
+    const {mountResearch}=await import('./experience/research.js');
+    if(request!==researchRequest)return;
+    const root=byId('research-workspace');
+    research??=mountResearch(root,simulation,input.assets,input.coefficients,()=>({
+      date:state.date,scenario:state.scenario,layer:state.layer,budget:state.budget,
+      placement:state.sensors.length?strategy:'distributed',method:state.method,seed,
+      cells:state.sensors.length?state.sensors:undefined,
+    }),()=>closeResearch(true));
+    if(mode!=='sensors')setMode('sensors');
+    app.dataset.research='true';
+    byId('placement-workspace').hidden=true;
+    byId('explore-experiments').hidden=true;
+    root.hidden=false;
+    research.open(fragment);
+  } catch(error) {
+    closeResearch(false);
+    announce(error instanceof Error?error.message:'Experiment workspace could not be opened.');
+  }
+}
+function checkResearchLink() {
+  const hash=location.hash;
+  if(hash==='#experiments'||hash.startsWith('#experiment='))void openResearch(hash);
+}
+window.addEventListener('hashchange',checkResearchLink);
+button('explore-experiments',()=>void openResearch());
+
 function setPlaying(on:boolean) {
   playing=on;carry=0;lastTick=performance.now();renderTimeline();
   configureLandscape();
@@ -251,6 +298,7 @@ function feedback(text:string) {byId('sensor-status').textContent=text;}
 function benefit() {
   const details=byId<HTMLDetailsElement>('benefit');
   if(!details.open||mode!=='sensors'||!ready)return;
+  if(!state.sensors.length){byId('benefit-text').textContent='Place at least one sensor to measure a change in reconstruction error.';return;}
   const next=sensorBudgets.find(n=>n>state.sensors.length);
   if(next===undefined){byId('benefit-text').textContent='20 sensors is the largest supported budget.';return;}
   const plan=session(20).suggest('uncertainty');
@@ -333,20 +381,22 @@ function paintSensors() {
     otherSensors=mapView(simulation.grid,relief,n=>{state.cell=n;save();paintSensors();},'Comparison layout grid');
     byId('sensor-map').append(sensorMap.root);byId('sensor-compare').append(otherSensors.root);
   }
-  const uncertainty=sensorViewUncertainty&&state.method==='gp';
+  const hasReadings=state.sensors.length>0;
+  const uncertainty=hasReadings&&sensorViewUncertainty&&state.method==='gp';
+  byId('experiment-map-label').textContent=hasReadings?'Your layout':'Public prior · no sensor readings';
   const scoresUpdated=sensorDirty||state.method!==sensorMethod;
   if(scoresUpdated) {
     lastReconstruction=experiment.reconstruct(state.method);
     sensorScore=experiment.evaluate(state.method);
-    const pct=sensorScore.spatialCoverage===null?'—':`${Math.round(sensorScore.spatialCoverage*100)}%`;
+    const pct=!hasReadings||sensorScore.spatialCoverage===null?'—':`${Math.round(sensorScore.spatialCoverage*100)}%`;
     byId('metrics').innerHTML=`
       <div class="metric-head"><strong>${state.budget-state.sensors.length}</strong><span>of ${state.budget} sensors available</span></div>
       <dl class="metric-list">
         <div><dt>Coverage within 3 km</dt><dd>${pct}</dd></div>
-        <div><dt>Withheld MAE</dt><dd>${value(sensorScore.mae,3)}</dd></div>
-        <div><dt>Withheld RMSE</dt><dd>${value(sensorScore.rmse,3)}</dd></div>
-        <div><dt>Mean GP spread</dt><dd>${value(sensorScore.meanUncertainty,3)}</dd></div>
-      </dl>`;
+        <div><dt>Withheld MAE</dt><dd>${value(hasReadings?sensorScore.mae:null,3)}</dd></div>
+        <div><dt>Withheld RMSE</dt><dd>${value(hasReadings?sensorScore.rmse:null,3)}</dd></div>
+        <div><dt>Mean GP spread</dt><dd>${value(hasReadings?sensorScore.meanUncertainty:null,3)}</dd></div>
+      </dl>${hasReadings?'':'<p class="note">Place a sensor to evaluate reconstruction quality.</p>'}`;
     sensorDirty=false;sensorMethod=state.method;
     benefit();
   }
@@ -386,7 +436,7 @@ function paintSensors() {
   pressed('reveal-uncertainty',uncertainty);
   pressed('move',moving);
   byId('move-help').textContent=moving?'Select a sensor, then select an empty cell.':'Select a sensor again to remove it.';
-  paintLegend('sensor-legend',palette,range[0],range[1],'unitless',uncertainty?'GP reconstruction spread · synthetic':'Reconstructed moisture state · synthetic');
+  paintLegend('sensor-legend',palette,range[0],range[1],'unitless',uncertainty?'GP reconstruction spread · synthetic':hasReadings?'Reconstructed moisture state · synthetic':'Public simulated moisture prior · no observations');
   select('strategy',strategy);select('budget',state.budget);select('method',state.method);select('compare-strategy',competing);
 }
 
@@ -413,7 +463,7 @@ function report(){
   if(!ready||!experiment)return;
   const c=document.createElement('canvas');
   c.width=1600;c.height=1100;
-  const ctx=c.getContext('2d')!, score=sensorScore;
+  const ctx=c.getContext('2d')!, score=sensorScore, hasReadings=state.sensors.length>0;
   ctx.fillStyle='#eee8d7';ctx.fillRect(0,0,c.width,c.height);
   ctx.fillStyle='#273729';ctx.fillRect(0,0,1600,285);
   ctx.fillStyle='#e2d4a3';ctx.font='23px system-ui';ctx.fillText('JONKERSHOEK   /   SYNTHETIC FIELD EXPERIMENT',85,84);
@@ -427,14 +477,14 @@ function report(){
   ctx.fillStyle=bar;ctx.fillRect(84,scaleY,mapW,12);
   ctx.fillStyle='#28392c';ctx.font='20px system-ui';ctx.textAlign='center';
   for(const stop of legendStops(0,1))ctx.fillText(String(stop),84+stop*mapW,scaleY+36);
-  ctx.textAlign='left';ctx.fillText('Reconstructed moisture state · unitless',84,scaleY+67);
+  ctx.textAlign='left';ctx.fillText(hasReadings?'Reconstructed moisture state · unitless':'Public simulated prior · no sensor readings',84,scaleY+67);
   ctx.fillStyle='#28392c';ctx.font='43px Georgia';ctx.fillText(strategies[strategy]+' layout',755,418);
   ctx.font='29px system-ui';
   const rows=[`${state.sensors.length} of ${state.budget} sensors  ·  seed ${seed}`,
-    `${score.withheld} withheld cells`,
-    `Withheld MAE   ${value(score.mae,3)}`,`Withheld RMSE   ${value(score.rmse,3)}`,
-    `Coverage within 3 km   ${score.spatialCoverage===null?'—':Math.round(score.spatialCoverage*100)+'%'}`,
-    `Mean GP spread   ${value(score.meanUncertainty,3)}`];
+    `${hasReadings?score.withheld+' withheld cells':'Reconstruction metrics unavailable'}`,
+    `Withheld MAE   ${value(hasReadings?score.mae:null,3)}`,`Withheld RMSE   ${value(hasReadings?score.rmse:null,3)}`,
+    `Coverage within 3 km   ${!hasReadings||score.spatialCoverage===null?'—':Math.round(score.spatialCoverage*100)+'%'}`,
+    `Mean GP spread   ${value(hasReadings?score.meanUncertainty:null,3)}`];
   rows.forEach((s,i)=>ctx.fillText(s,755,489+i*53));
   ctx.fillStyle='#52604e';ctx.font='21px system-ui';
   ['Dimensionless synthetic reference and noisy virtual readings.',
@@ -588,6 +638,7 @@ async function startExperience() {
     ready=true;app.dataset.ready='true';
     announce('The landscape is ready.');
     render();
+    checkResearchLink();
   } catch(error) {
     console.error(error);
     const problem=document.createElement('p');

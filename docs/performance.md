@@ -16,3 +16,16 @@ Chromium 158 on Ubuntu CI loaded approximately 697 kB of uncompressed inputs and
 | Reconstruct the grid using GP and 20 sensors | 0.60 ms | 1.80 ms |
 
 Run `node tests/model-browser.cjs <site URL>` with Playwright available, or set `FOREST_PLAYWRIGHT` to an external installation path. The browser check needs a built site on HTTP, for example `pnpm preview`. [Validation run](https://github.com/olgaiv39/advent-of-slop-07-seasonal-foliage/actions/runs/51439706333)
+
+## Research workloads
+
+The research workspace loads on demand. A worker runs repeated budgets, interval calibration and sensitivity studies, with progress and termination on cancellation. Completed results are cached for up to eight exact configurations. Failure inputs use a 160 ms debounce. The ordinary pair uses the existing 144-cell grid and at most 20 observations.
+
+CPU-only Node.js 18.13.0 on Darwin 21.6.0 (Intel Core i7-6820HQ at 2.70 GHz, 8 logical CPUs), using the released assets and a warm simulation instance. Times cover model computation and exclude browser rendering, worker start and data loading.
+
+| Operation | Runs | Median | Range |
+| --- | ---: | ---: | ---: |
+| Paired reliability including validation | 11 | 5.6 ms | 3.9–31.8 ms |
+| 8 seeds × 4 strategies × 6 budgets | 5 | 586 ms | 567–649 ms |
+| Calibration and held-out diagnostics | 5 | 348 ms | 288–354 ms |
+| 10 one-at-a-time endpoints and 12 joint draws | 5 | 1129 ms | 1007–1316 ms |
