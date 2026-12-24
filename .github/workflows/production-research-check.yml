@@ -1,0 +1,75 @@
+name: Verify the released forest research workspace
+on:
+  push:
+    branches: [verify-production-sensor-research]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    env:
+      SITE: https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage/
+      VITE_SITE_URL: https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Confirm Pages serves the main release
+        run: |
+          curl -fsS "$SITE" -o "$RUNNER_TEMP/forest-production.html"
+          cmp dist/index.html "$RUNNER_TEMP/forest-production.html"
+          node --input-type=module - <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFile,readdir } from 'node:fs/promises';
+          for (const name of await readdir('dist/assets')) {
+            const response=await fetch(new URL('assets/'+name,process.env.SITE));
+            assert(response.ok,name);
+            assert.deepEqual(Buffer.from(await response.arrayBuffer()),await readFile('dist/assets/'+name),name);
+          }
+          console.log('Production index and all compiled assets match the main build byte-for-byte.');
+          JS
+      - run: pnpm test:model
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+      - run: pip install -q -r pipeline/requirements.txt
+      - name: Run scientific and reproducibility regressions
+        run: |
+          python -m pipeline verify
+          python -m unittest discover -s tests -v
+          python -m pipeline.exploratory --check
+          node pipeline/benchmark.mjs --check
+      - name: Run all browser checks on public Pages
+        run: |
+          npm install --prefix "$RUNNER_TEMP/forest-browser" --no-save playwright@1.58.2
+          export FOREST_PLAYWRIGHT="$RUNNER_TEMP/forest-browser/node_modules/playwright"
+          export FOREST_CHROMIUM="$(command -v google-chrome)"
+          "$FOREST_CHROMIUM" --version
+          node .github/production-guide-check.mjs "$SITE"
+          FOREST_CAPTURE=1 node tests/research-browser.cjs "$SITE"
+          FOREST_CAPTURE=1 node tests/experience-browser.cjs "$SITE"
+          node tests/refinement-browser.cjs "$SITE"
+      - name: Capture released screenshots for inspection
+        if: always()
+        run: |
+          for name in research-mobile research-reliability 01-opening-landscape; do
+            if test -f "qa-output/$name.jpg"; then
+              base64 -w 12000 "qa-output/$name.jpg" | sed "s/^/PRODUCTION_SHOT=$name:/"
+            fi
+          done
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always()
+        with:
+          name: forest-pages-verification-captures
+          path: qa-output/
+          retention-days: 14
