@@ -1,0 +1,35 @@
+name: Geographic fidelity review
+on:
+  push:
+    branches: [feature/geographic-fidelity]
+  pull_request:
+    paths:
+      - 'src/experience/**'
+      - 'public/geography/**'
+      - 'tools/*visual*'
+      - 'tests/geograph*'
+      - '.github/workflows/geographic-review.yml'
+permissions:
+  contents: read
+jobs:
+  terrain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install gdal-bin
+          pip install numpy==2.2.6 Pillow==11.3.0
+      - name: Reproduce visual geometry from public GLO-30
+        run: |
+          bash tools/fetch_visual_dem.sh "$RUNNER_TEMP/forest-dem"
+          python tools/visual_terrain.py --glo30 "$RUNNER_TEMP/forest-dem/jonkershoek-glo30.tif" --out "$RUNNER_TEMP/forest-visual"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: jonkershoek-glo30-visual
+          path: ${{ runner.temp }}/forest-visual/
+          retention-days: 30
