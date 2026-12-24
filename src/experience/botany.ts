@@ -47,6 +47,9 @@ add(.715,.916,.161,0);
 add(.721,.905,.115,1);
 add(.334,.884,.105,2);
 add(.357,.897,.083,1);
+add(.584,.839,.229,1);
+add(.729,.831,.273,1);
+add(.813,.852,.238,1);
 plants.sort((a,b)=>a.y-b.y);
 
 const wood=['#484832','#515339','#646041','#595039','#6a6245'];
@@ -89,10 +92,14 @@ function heathTube(c:CanvasRenderingContext2D,x:number,y:number,side:number,len:
   c.strokeStyle='#7b7656';
   c.lineWidth=Math.max(.32,len*.10);
   c.beginPath();c.moveTo(x,y);c.lineTo(x+side*len*.61,y+len*.05);c.stroke();
-  c.strokeStyle=seed>.6?'#e7c3ad':'#d1978c';
+  c.strokeStyle=seed>.58?'#f0c3ad':seed>.29?'#e5a292':'#cf837a';
   c.lineWidth=Math.max(.55,len*.27*bloom);
   c.beginPath();c.moveTo(x+side*len*.61,y+len*.05);
   c.quadraticCurveTo(x+side*len*.83,y+len*.22,x+side*len*.85,y+len*.78);c.stroke();
+  if(len>5){
+    c.fillStyle='#f2cdb0';
+    c.beginPath();c.ellipse(x+side*len*.85,y+len*.77,len*.13,len*.09,side*.4,0,Math.PI*2);c.fill();
+  }
 }
 export function attachAtlas(source:HTMLImageElement){
   // Three colour grades share the generated texture. Canvas tinting happens at
@@ -159,7 +166,9 @@ function shrub(c:CanvasRenderingContext2D,p:Plant,x:number,y:number,scale:number
       }else if(p.type===2){
         restioNode(c,ex,ey,h*(.071+r*.106)*(1-q*.48),gust,q,r);
       }else if(i>1&&blossom>.21){
-        heathTube(c,ex,ey,side,h*(.044+r*.026),r,blossom);
+        const tube=h*(.042+r*.022);
+        heathTube(c,ex,ey,side,tube,r,blossom);
+        if(h>62&&i>2&&r>.24)heathTube(c,ex,ey,-side,tube*.73,.92-r,blossom);
         organ(c,atlas,5,ex,ey,h*(.071+r*.08),.38+r*.14,angle*.47,side<0);
       }else{
         organ(c,atlas,5,ex,ey,h*(.071+r*.08),.38+r*.14,angle*.48,side<0);

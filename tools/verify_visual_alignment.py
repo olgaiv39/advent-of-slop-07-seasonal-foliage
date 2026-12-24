@@ -58,7 +58,9 @@ def compare(profile, directory, viewport, lens):
     if lens:
         overlay = pixels(directory/f'alignment-overlay-{viewport}.png')
         red,green,blue = overlay.transpose(2,0,1)
-        gold = (red>226)&(green>213)&(blue<217)&(green-blue>30)
+        # The anti-aliased stroke projects to about one CSS pixel on phones.
+        # Its yellow chroma distinguishes it from both the cool sky and dark fill.
+        gold = (red>151)&(green>143)&(green-blue>12)&(red-blue>16)
         positions = {}
         for x in columns:
             y = int(round(predicted[x]))

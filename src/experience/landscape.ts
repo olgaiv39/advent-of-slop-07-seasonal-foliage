@@ -38,11 +38,11 @@ function cover(c:CanvasRenderingContext2D,img:HTMLImageElement,w:number,h:number
 const finite=(x:number|undefined,fallback:number)=>x!==undefined&&Number.isFinite(x)?x:fallback;
 function grade(c:CanvasRenderingContext2D,w:number,h:number,day:number,rain:number,time:number,low:boolean) {
   const {winter,summer}=seasonalPalette(day);
-  c.fillStyle=`rgba(69,105,124,${winter*.095+Math.min(.075,rain*.008)})`;
+  c.fillStyle=`rgba(69,105,124,${winter*.13+Math.min(.075,rain*.008)})`;
   c.fillRect(0,0,w,h);
   const groundLight=c.createLinearGradient(0,h*.38,w*.22,h);
   groundLight.addColorStop(0,'rgba(182,140,64,0)');
-  groundLight.addColorStop(1,`rgba(172,134,59,${summer*.11})`);
+  groundLight.addColorStop(1,`rgba(172,134,59,${summer*.16})`);
   c.fillStyle=groundLight;c.fillRect(0,h*.38,w,h*.62);
   if(low)return;
   // A low ribbon of diffuse light follows the already illustrated valley haze.

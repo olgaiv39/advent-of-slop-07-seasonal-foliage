@@ -11,7 +11,7 @@ GROUPS = {
                  ('social.png', 'Social composition')],
     'seasons': [('spring.jpg', 'Spring'), ('summer.jpg', 'Summer'), ('autumn.jpg', 'Autumn'),
                 ('winter.jpg', 'Winter')],
-    'lenses-exports': [('botany.jpg', 'Field Lens'), ('lens-art.jpg', 'Geographic Lens / art'),
+    'lenses-exports': [('foreground.jpg', 'Spring foreground detail'), ('botany.jpg', 'Field Lens'), ('lens-art.jpg', 'Geographic Lens / art'),
                        ('lens-profile.jpg', 'Geographic Lens / profile'), ('postcard.png', 'Postcard')],
 }
 

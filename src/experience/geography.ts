@@ -87,7 +87,7 @@ function landscapeComparison(profile: Profile) {
       <img src="${landscapeSource()}" width="${width}" height="${height}" alt="Illustrated valley from the reconstruction camera">
       <svg viewBox="0 0 ${width} ${height}" class="geo-horizon" role="img" aria-label="DEM-derived visible horizon, aligned to the illustrated landscape">
         <polygon points="${line} ${width},${height} 0,${height}" fill="#27382f"/>
-        <polyline points="${line}" stroke="#fff1ba" stroke-width="4" fill="none"/>
+        <polyline points="${line}" stroke="#fff1ba" stroke-width="7" fill="none"/>
       </svg>
     </div>
     <figcaption class="geo-control">

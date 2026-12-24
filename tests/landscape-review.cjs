@@ -38,6 +38,13 @@ async function scene(page, file) {
     for (const [season,date] of seasons) {
       await setDate(desktop,date);
       await scene(desktop,season+'.jpg');
+      if(season==='spring'){
+        const box=await desktop.locator('.scene').boundingBox();
+        await desktop.screenshot({
+          path:path.join(output,'foreground.jpg'),
+          clip:{x:box.x+box.width*.43,y:box.y+box.height*.52,width:box.width*.55,height:box.height*.395},
+        });
+      }
     }
     await desktop.locator('#date').fill('2023-07-08');
     await desktop.locator('#lens-toggle').click();
