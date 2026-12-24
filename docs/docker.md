@@ -12,7 +12,7 @@ Open [http://localhost:8107/](http://localhost:8107/). The host port binds to 12
 
 The image serves the production bundle through unprivileged Nginx with a read-only filesystem and a writable temporary filesystem at `/tmp`. The container serves the app at the origin root. Existing hash and query navigation works on refresh. Missing paths return HTTP 404. Vite fingerprinted assets are cached long term.
 
-Set `VITE_SITE_URL=https://example.com docker compose up --build` to set the public URL in metadata for a separate deployment. The default preserves this project's GitHub Pages URL. A different public subpath requires corresponding routing on the host. Pages continues using its own workflow.
+Set `DOCKER_SITE_URL=https://example.com docker compose up --build` to set the public URL in metadata for a separate deployment. The default preserves this project's GitHub Pages URL. A different public subpath requires corresponding routing on the host. Pages continues using its own workflow.
 
 ## Develop with Vite
 

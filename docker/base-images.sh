@@ -7,4 +7,4 @@ while read -r image; do
     printf '%s\n' "$manifest"
     grep -Eq 'Platform:[[:space:]]+linux/amd64' <<< "$manifest"
     grep -Eq 'Platform:[[:space:]]+linux/arm64' <<< "$manifest"
-done < <(awk '$1 == "FROM" { print $2 }' Dockerfile)
+done < <(awk '$1 == "FROM" && $2 ~ /[:@]/ { print $2 }' Dockerfile)

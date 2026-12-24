@@ -45,6 +45,9 @@ jobs:
     name: Build and verify containers
     runs-on: ${{ inputs.arm64 && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 18
+    defaults:
+      run:
+        shell: bash
     env:
       BUILD_REVISION: ${{ github.sha }}
       COMPOSE_PROJECT_NAME: advent-docker-${{ github.run_id }}-${{ github.run_attempt }}
@@ -82,6 +85,16 @@ jobs:
           curl --retry 12 --retry-connrefused --retry-delay 1 --max-time 5 -fsS http://127.0.0.1:5173/ -o "$RUNNER_TEMP/dev.html"
           grep -q '<advent-badge' "$RUNNER_TEMP/dev.html"
           docker compose exec -T dev sh -c 'test "$(id -u)" -ne 0'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - name: Compare native and container production assets
+        env:
+          VITE_SITE_URL: https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          node scripts/verify-site.mjs build "$VITE_SITE_URL" "$BUILD_REVISION"
+          curl -fsS http://127.0.0.1:8107/ci-release.json -o "$RUNNER_TEMP/container-release.json"
+          diff -u dist/ci-release.json "$RUNNER_TEMP/container-release.json" 
       - name: Smoke-test the container in Chromium
         if: runner.arch == 'X64'
         run: |
@@ -100,7 +113,7 @@ jobs:
         if: always()
         run: |
           mkdir -p qa-output
-          docker compose --profile '*' logs --no-color > qa-output/docker-services.log
+          docker compose --profile '*' logs --no-color | tee qa-output/docker-services.log
       - name: Stop and verify cleanup
         if: always()
         run: |

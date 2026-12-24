@@ -1,4 +1,4 @@
-FROM node:26.12.1-bookworm-slim AS base
+FROM node:26.12.1-bookworm-slim@sha256:88e480776c6149ff1d098cd304f44bf18057fb5d284a3329b78162d29821e28c AS base
 ENV PNPM_HOME=/pnpm
 ENV PATH="/pnpm:${PATH}"
 WORKDIR /workspace
@@ -44,7 +44,7 @@ USER 1000:1000
 CMD ["sh", "docker/research.sh"]
 
 
-FROM nginx/nginx-unprivileged:1.30.9-alpine AS production
+FROM nginx/nginx-unprivileged:1.30.9-alpine@sha256:b21a4fb0c5ab736b3f6f6f268d1b99880a1e5b3d45bab58791280ec317aaa25d AS production
 COPY docker/nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /workspace/dist/ /usr/share/nginx/html/
 USER 101:101

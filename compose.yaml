@@ -1,5 +1,5 @@
 x-build-args: &build-args
-  VITE_SITE_URL: ${VITE_SITE_URL:-https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage}
+  VITE_SITE_URL: ${DOCKER_SITE_URL:-https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage}
   BUILD_REVISION: ${BUILD_REVISION:-0000000000000000000000000000000000000000}
 
 services:
@@ -25,7 +25,7 @@ services:
     ports:
       - "127.0.0.1:${DEV_PORT:-5173}:5173"
     environment:
-      VITE_SITE_URL: ${VITE_SITE_URL:-https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage}
+      VITE_SITE_URL: ${DOCKER_SITE_URL:-https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage}
       CHOKIDAR_USEPOLLING: ${VITE_POLLING:-false}
     develop:
       watch:
