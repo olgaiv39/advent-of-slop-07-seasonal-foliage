@@ -18,7 +18,6 @@ import type { mountResearch } from './experience/research.js';
 const byId=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const app=byId('app');
 app.innerHTML=layout();
-app.querySelector<HTMLElement>('.scene')!.style.backgroundImage=`url(${new URL('./geography/valley.webp',document.baseURI).href})`;
 const openingDate='2024-10-18';
 const dayMs=86_400_000;
 const dateNum=(date:string)=>Date.parse(date+'T00:00:00Z');

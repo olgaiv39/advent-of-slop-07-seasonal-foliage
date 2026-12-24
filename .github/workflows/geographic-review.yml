@@ -1,14 +1,32 @@
 name: Geographic fidelity review
 on:
   push:
-    branches: [feature/geographic-fidelity]
+    paths:
+      - 'src/experience/**'
+      - 'src/main.ts'
+      - 'index.html'
+      - 'public/art/**'
+      - 'public/geography/**'
+      - 'public/preview.png'
+      - 'tools/*visual*'
+      - 'tools/landscape_review.py'
+      - 'tests/*geograph*'
+      - 'tests/test_visual_terrain.py'
+      - 'tests/landscape-review.cjs'
+      - '.github/workflows/geographic-review.yml'
   pull_request:
     paths:
       - 'src/experience/**'
+      - 'src/main.ts'
+      - 'index.html'
+      - 'public/art/**'
       - 'public/geography/**'
+      - 'public/preview.png'
       - 'tools/*visual*'
+      - 'tools/landscape_review.py'
       - 'tests/*geograph*'
       - 'tests/test_visual_terrain.py'
+      - 'tests/landscape-review.cjs'
       - '.github/workflows/geographic-review.yml'
 permissions:
   contents: read
@@ -23,6 +41,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -57,64 +76,49 @@ jobs:
           trap 'kill $!' EXIT
           local_site="http://127.0.0.1:4173/$path/"
           curl --retry 5 --retry-connrefused --retry-delay 1 -fsS "$local_site" -o /dev/null
-          mkdir -p qa-after qa-before
+          mkdir -p qa-after
           failed=0
           export FOREST_GEO_CAPTURE=qa-geography
+          export FOREST_CHECK_ALIGNMENT=1
           run_suite() {
             node "$1" "$2" || failed=1
             if [[ -n "${3:-}" && -d qa-output ]]; then mv qa-output "$3"; fi
           }
           run_suite tests/geography-browser.cjs "$local_site"
+          python tools/verify_visual_alignment.py qa-geography || failed=1
           run_suite tests/experience-browser.cjs "$local_site" qa-after/experience
           run_suite tests/refinement-browser.cjs "$local_site" qa-after/refinement
           run_suite tests/model-browser.cjs "$local_site"
           run_suite tests/research-browser.cjs "$local_site" qa-after/research
-          echo "Deployed baseline checks"
-          run_suite tests/experience-browser.cjs "$VITE_SITE_URL/" qa-before/experience
-          run_suite tests/research-browser.cjs "$VITE_SITE_URL/" qa-before/research
-          run_suite tests/model-browser.cjs "$VITE_SITE_URL/"
-          curl -fsS "$VITE_SITE_URL/preview.png" -o qa-before/social-preview.png || failed=1
+          echo "Capture reference builds"
+          mkdir -p qa-visual
+          node tests/landscape-review.cjs "$local_site" qa-visual/phase41 || failed=1
+          build_reference() {
+            local name="$1" revision="$2" root="$RUNNER_TEMP/ref-$1"
+            mkdir -p "$root" "$RUNNER_TEMP/forest-www/$name"
+            git archive "$revision" | tar -x -C "$root"
+            ln -s "$PWD/node_modules" "$root/node_modules"
+            (cd "$root" && pnpm build) || return
+            cp -a "$root/dist/." "$RUNNER_TEMP/forest-www/$name/"
+            node tests/landscape-review.cjs "http://127.0.0.1:4173/$name/" "qa-visual/$name"
+          }
+          build_reference phase35 c466c8df01002e3de3b54420dba028a31e36673c || failed=1
+          build_reference phase40 62519946fcaf0b8f1c6972873ad5561108afd1a7 || failed=1
+          python tools/landscape_review.py qa-visual || failed=1
           exit "$failed"
-      - name: Prepare review assets
+      - name: Prepare the share preview and inspectable comparisons
         if: always()
         run: |
-          python - <<'PY'
+          python - <<'PYCODE'
           from pathlib import Path
-          from PIL import Image, ImageOps, ImageDraw
-          root=Path('qa-geography')
-          root.mkdir(exist_ok=True)
-          preview=root/'social-source.png'
-          if not preview.exists():
-              preview=Path('qa-after/experience/preview.png')
-          if preview.exists():
-              image=Image.open(preview).convert('RGB')
+          from PIL import Image
+          root=Path('qa-visual')
+          source=root/'phase41'/'social.png'
+          if source.exists():
+              image=Image.open(source).convert('RGB')
               assert image.size==(1200,630)
               image.quantize(colors=256).save(root/'preview.png',optimize=True)
-          captures=list(sorted(root.glob('*.jpg')))
-          for folder in ['qa-before/experience','qa-after/experience']:
-              captures.extend(sorted(Path(folder).glob('0[1-7]-*.jpg')))
-          if captures:
-              sheet=Image.new('RGB',(960,210*((len(captures)+2)//3)), '#ede6d7')
-              text=ImageDraw.Draw(sheet)
-              for i,path in enumerate(captures):
-                  x,y=i%3*320,i//3*210
-                  thumb=ImageOps.contain(Image.open(path).convert('RGB'),(310,185))
-                  sheet.paste(thumb,(x+(320-thumb.width)//2,y+5))
-                  text.text((x+5,y+193),f'{path.parts[0]}/{path.stem}',fill='#203529')
-              sheet.save(root/'contact.jpg',quality=78,optimize=True)
-          before,after=map(Path,['qa-before/experience','qa-after/experience'])
-          pairs=[(p,after/p.name) for p in sorted(before.glob('0[1-4]-*.jpg')) if (after/p.name).exists()]
-          if pairs:
-              sheet=Image.new('RGB',(960,332*len(pairs)), '#ede6d7')
-              text=ImageDraw.Draw(sheet)
-              for i,(left,right) in enumerate(pairs):
-                  for col,(label,path) in enumerate([('Deployed baseline',left),('Phase 4',right)]):
-                      x,y=col*480,i*332
-                      thumb=ImageOps.contain(Image.open(path).convert('RGB'),(470,304))
-                      sheet.paste(thumb,(x+(480-thumb.width)//2,y+5))
-                      text.text((x+8,y+312),f'{label} / {path.stem}',fill='#203529')
-              sheet.save(root/'before-after.jpg',quality=87,optimize=True)
-          PY
+          PYCODE
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: always()
         with:
@@ -122,6 +126,6 @@ jobs:
           path: |
             qa-geography/
             qa-after/
-            qa-before/
+            qa-visual/
             public/geography/
           retention-days: 30

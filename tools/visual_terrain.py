@@ -136,7 +136,7 @@ def material(grid, bounds, east, north, z, distance):
     return np.clip(colour*(1-haze) + np.array([152, 165, 165])*haze, 0, 255)
 
 
-def render(grid, bounds, out, high_resolution):
+def render(grid, bounds, out, high_resolution, guides=False):
     out.mkdir(parents=True, exist_ok=True)
     camera_z = float(sample(grid, bounds, LON, LAT)) + EYE_ABOVE_SURFACE
     # Sub-cell ray steps keep edges continuous. They do not add source detail.
@@ -155,6 +155,10 @@ def render(grid, bounds, out, high_resolution):
     cloud = np.clip((field(xx*.63, yy*1.7, 260, 28)-.49)*57, 0, 27)
     cloud *= (.45+.55*field(xx, yy, 112, 22))*(1-yy/HEIGHT)
     plate = sky + cloud[..., None]
+    if guides:
+        # Zero is sky. Terrain stores log-distance in a compact byte map.
+        distance_map = np.zeros((HEIGHT, WIDTH), dtype=np.uint8)
+        levels = np.uint8(np.round(1 + 254*np.log1p(distances)/np.log1p(FAR)))
     # Near to far. Each column's current upper edge is its occlusion frontier.
     for col in range(WIDTH):
         edge, previous = HEIGHT, None
@@ -169,9 +173,13 @@ def render(grid, bounds, out, high_resolution):
             else:
                 mix = np.linspace(0, 1, edge-next_edge, endpoint=False)[:,None]
                 plate[next_edge:edge,col] = current*(1-mix) + previous*mix
+            if guides:
+                distance_map[next_edge:edge,col] = levels[d]
             edge, previous = next_edge, current
             if edge == 0:
                 break
+    if guides:
+        Image.fromarray(distance_map).save(out/'view-depth.png', optimize=True)
     rng = np.random.default_rng(108)
     grain = rng.normal(0, 1.8, (HEIGHT, WIDTH, 1))
     Image.fromarray(np.uint8(np.clip(plate+grain,0,255))).save(out/'valley.webp', quality=87, method=6)
@@ -212,6 +220,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--glo30', type=Path, help='Cropped, north-up WGS84 GeoTIFF')
     parser.add_argument('--out', type=Path, default=ROOT/'public/geography')
+    parser.add_argument('--guides', action='store_true', help='Export a camera-space depth guide for artwork')
     args = parser.parse_args()
     if args.glo30:
         grid, bounds = load_raster(args.glo30)
@@ -219,7 +228,7 @@ def main():
         raw = json.loads((ROOT/'public/data/terrain.json').read_text())
         grid = np.array(raw['elevation_m']).reshape(32,32)
         bounds = raw['grid']['bounds']
-    render(grid, bounds, args.out, args.glo30 is not None)
+    render(grid, bounds, args.out, args.glo30 is not None, args.guides)
 
 
 if __name__ == '__main__':

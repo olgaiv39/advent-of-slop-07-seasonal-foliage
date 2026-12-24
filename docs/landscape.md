@@ -12,6 +12,6 @@
 
 ### Artwork and interpretation
 
-The valley plate uses offline terrain geometry and a procedural palette. The Geographic Lens aligns the horizon to the plate and shows the camera and centre-line cross-section. The transparent Field Lens portraits and parts atlas reuse the original ImageGen assets. Canvas layers add articulated growth, haze and weather effects. [Terrain reconstruction](terrain-reconstruction.md) · [Species and habitat evidence](botany.md) · [Visual methodology](visual-methodology.md)
+The valley plate uses offline terrain geometry with registered illustrative sandstone, fynbos and sky materials. The Geographic Lens aligns the horizon to the plate and shows the camera and centre-line cross-section. The transparent Field Lens portraits and parts atlas reuse the original ImageGen assets. Canvas layers add articulated growth, haze and weather effects. [Terrain reconstruction](terrain-reconstruction.md) · [Species and habitat evidence](botany.md) · [Visual methodology](visual-methodology.md)
 
 The browser regression suites live in `tests/experience-browser.cjs` and `tests/refinement-browser.cjs`. Build the site, serve it over HTTP and pass its URL to `node tests/experience-browser.cjs <site URL>` with Playwright available. `FOREST_CAPTURE=1` saves browser captures and tests the image exports.

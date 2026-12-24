@@ -45,3 +45,9 @@ Model browser medians from five fresh contexts on the same runner are below. The
 | Generate counterfactual | 7.0 ms | 6.3 ms | 27.0 ms | 25.5 ms |
 | Plan 20 uncertainty-driven sites | 4.07 ms | 4.13 ms | 15.90 ms | 15.13 ms |
 | Reconstruct with GP and 20 sensors | 0.42 ms | 0.42 ms | 1.60 ms | 1.58 ms |
+
+## Phase 4.1 visual delivery
+
+The 1584 × 990 desktop WebP is 581,190 bytes. The 960 × 600 phone WebP is 179,106 bytes. The opening requests one responsive plate. A phone requests the desktop plate on demand for the full-size postcard. The geographic profile and overview retain their Phase 4 byte sizes. The application stores no runtime depth buffer for background artwork. All material registration, relief shading and detail are baked into the two WebPs, with the original Canvas 2D growth animation layered above them.
+
+Chromium CI measured 105 rendered frames in 3.50 seconds at both 1440 × 900 and 390 × 844 during normal playback, or approximately 30 fps. The latter was an unthrottled phone viewport. In the separate model benchmark, median replay initialisation was 47.3 ms on desktop and 116.2 ms with 4× CPU throttling. These are runner measurements. Physical Intel MacBook and phone timings remain unmeasured. [Phase 4.1 validation and visual comparisons](https://github.com/olgaiv39/advent-of-slop-07-seasonal-foliage/actions/runs/51635056482)

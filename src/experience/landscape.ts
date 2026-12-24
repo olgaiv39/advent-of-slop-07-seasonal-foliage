@@ -2,6 +2,7 @@ import type { Frame } from '../model/index.js';
 import { clamp } from '../model/data.js';
 import { randomSource } from '../model/random.js';
 import { copy, scenarioNames, showDate, species, title } from './copy.js';
+import { compactLandscape, landscapeDesktop, landscapeSource } from './landscape-art.js';
 import { seasonalPalette } from './phenology.js';
 import { attachAtlas, paintBotany } from './botany.js';
 
@@ -11,12 +12,17 @@ function image(name:string) {
   img.src=new URL(name+'.webp',artBase).href;
   return img;
 }
-const plate=new Image();
-plate.src=new URL('./geography/valley.webp',document.baseURI).href;
+function loadPlate(path:string) {
+  const img=new Image();
+  img.src=new URL(path,document.baseURI).href;
+  return img;
+}
+let plate=loadPlate(landscapeSource());
+let desktopExport:HTMLImageElement|undefined;
 const portraits:(HTMLImageElement|undefined)[]=[];
 const parts=image('botanical-parts');
 let grades:CanvasImageSource[]=[];
-const artReady=Promise.all([plate.decode(),parts.decode().then(()=>{grades=attachAtlas(parts);})]).catch(()=>undefined);
+const atlasReady=parts.decode().then(()=>{grades=attachAtlas(parts);}).catch(()=>undefined);
 const rng=randomSource(5791);
 const seeds=Array.from({length:44},()=>({x:rng(),y:rng(),speed:rng(),size:rng()}));
 const blend=(a:number,b:number,f:number)=>a+(b-a)*f;
@@ -32,19 +38,24 @@ function cover(c:CanvasRenderingContext2D,img:HTMLImageElement,w:number,h:number
 const finite=(x:number|undefined,fallback:number)=>x!==undefined&&Number.isFinite(x)?x:fallback;
 function grade(c:CanvasRenderingContext2D,w:number,h:number,day:number,rain:number,time:number,low:boolean) {
   const {winter,summer}=seasonalPalette(day);
-  c.fillStyle=`rgba(79,116,132,${winter*.17+Math.min(.15,rain*.011)})`;c.fillRect(0,0,w,h);
-  c.fillStyle=`rgba(174,122,55,${summer*.065})`;c.fillRect(0,0,w,h);
+  c.fillStyle=`rgba(69,105,124,${winter*.13+Math.min(.075,rain*.008)})`;
+  c.fillRect(0,0,w,h);
+  const groundLight=c.createLinearGradient(0,h*.38,w*.22,h);
+  groundLight.addColorStop(0,'rgba(182,140,64,0)');
+  groundLight.addColorStop(1,`rgba(172,134,59,${summer*.16})`);
+  c.fillStyle=groundLight;c.fillRect(0,h*.38,w,h*.62);
   if(low)return;
-  const mist=c.createRadialGradient(w*(.43+.06*Math.sin(time*.06)),h*.54,0,w*.48,h*.56,w*.43);
-  mist.addColorStop(0,`rgba(218,228,215,${.038+winter*.09})`);
-  mist.addColorStop(1,'rgba(215,225,222,0)');c.fillStyle=mist;c.fillRect(0,h*.23,w,h*.58);
-  const shadeX=w*(.62+.19*Math.sin(time*.039)),shadeY=h*.33;
-  const shade=c.createRadialGradient(shadeX,shadeY,0,shadeX,shadeY,w*.35);
-  shade.addColorStop(0,'#1c342526');shade.addColorStop(1,'#1c342500');
-  c.fillStyle=shade;c.fillRect(0,h*.09,w,h*.57);
-  const halo=c.createRadialGradient(w*.77,h*.15,0,w*.77,h*.15,w*.45);
-  halo.addColorStop(0,`rgba(248,221,160,${.06+summer*.02})`);halo.addColorStop(1,'#e1cf9d00');
-  c.fillStyle=halo;c.fillRect(0,0,w,h*.72);
+  // A low ribbon of diffuse light follows the already illustrated valley haze.
+  c.save();
+  c.translate(w*.47,h*.51);
+  c.scale(1,.17);
+  const radius=w*.24;
+  const drift=w*.02*Math.sin(time*.052);
+  const mist=c.createRadialGradient(drift,0,0,drift,0,radius);
+  mist.addColorStop(0,`rgba(193,211,217,${winter*.07+Math.min(.035,rain*.004)})`);
+  mist.addColorStop(1,'rgba(193,211,217,0)');
+  c.fillStyle=mist;c.fillRect(drift-radius,-radius,2*radius,2*radius);
+  c.restore();
 }
 function atmosphere(c:CanvasRenderingContext2D,w:number,h:number,time:number,low:boolean,rain:number,wind:number) {
   c.lineWidth=.8;
@@ -69,12 +80,12 @@ function atmosphere(c:CanvasRenderingContext2D,w:number,h:number,time:number,low
     }
   }
 }
-function painting(c:CanvasRenderingContext2D,w:number,h:number,date:string,frame:Frame|null,time:number,low:boolean,lens:number|null,amounts?:Float32Array) {
+function painting(c:CanvasRenderingContext2D,w:number,h:number,date:string,frame:Frame|null,time:number,low:boolean,lens:number|null,amounts?:Float32Array,background=plate) {
   const day=(Date.parse(date+'T00:00:00Z')-Date.UTC(Number(date.slice(0,4)),0,1))/86_400_000+1;
   const rain=frame?.environment.forcingPrecipitationMm??0;
   const wind=clamp((frame?.environment.windMPerSecond??3)*.10);
   c.fillStyle='#29352c';c.fillRect(0,0,w,h);
-  const ground=isImage(plate)?cover(c,plate,w,h,w<h?.49:.50):{left:0,top:0,width:w,height:h};
+  const ground=isImage(background)?cover(c,background,w,h,w<h?.52:.50):{left:0,top:0,width:w,height:h};
   grade(c,w,h,day,rain,time,low);
   const specimen=lens===null?undefined:portraits[lens];
   const size=Math.min(h*.70,w*(w<h?.61:.52));
@@ -119,7 +130,15 @@ export function createLandscape(canvas:HTMLCanvasElement) {
     canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);dirty=true;
   }
   new ResizeObserver(size).observe(canvas);
-  void artReady.then(()=>{dirty=true;});
+  void atlasReady.then(()=>{dirty=true;});
+  void plate.decode().then(()=>{dirty=true;}).catch(()=>undefined);
+  compactLandscape.addEventListener('change',()=>{
+    const source=landscapeSource();
+    const next=loadPlate(source);
+    void next.decode().then(()=>{
+      if(landscapeSource()===source){plate=next;dirty=true;}
+    }).catch(()=>undefined);
+  });
   function loop(now:number){
     requestAnimationFrame(loop);
     if(document.hidden||!visible){previous=now;return;}
@@ -152,12 +171,14 @@ export function createLandscape(canvas:HTMLCanvasElement) {
     },
     get renderCount(){return rendered;},
     async postcard() {
-      await artReady;
+      await atlasReady;
+      const background=compactLandscape.matches?(desktopExport??=loadPlate(landscapeDesktop)):plate;
+      await background.decode().catch(()=>undefined);
       if(lens!==null)await portraits[lens]?.decode().catch(()=>undefined);
       const out=document.createElement('canvas');
       out.width=2400;out.height=1500;
       const ctx=out.getContext('2d')!;
-      painting(ctx,2400,1500,date,frame,elapsed,false,lens,growth);
+      painting(ctx,2400,1500,date,frame,elapsed,false,lens,growth,isImage(background)?background:plate);
       const tint=ctx.createLinearGradient(0,950,0,1500);
       tint.addColorStop(0,'#1b281b00');tint.addColorStop(1,'#142018e6');
       ctx.fillStyle=tint;ctx.fillRect(0,950,2400,550);

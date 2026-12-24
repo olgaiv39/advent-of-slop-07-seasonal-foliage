@@ -1,3 +1,5 @@
+import { landscapeSource } from './landscape-art.js';
+
 type Bounds = readonly [west: number, south: number, east: number, north: number];
 type HorizonSample = readonly [imageY: number, distanceM: number, elevationM: number];
 type Viewpoint = {
@@ -82,10 +84,10 @@ function landscapeComparison(profile: Profile) {
   }).join(' ');
   return `<figure class="geo-comparison">
     <div class="geo-plate" style="aspect-ratio:${width}/${height}">
-      <img src="./geography/valley.webp" width="${width}" height="${height}" alt="Illustrated valley from the reconstruction camera">
+      <img src="${landscapeSource()}" width="${width}" height="${height}" alt="Illustrated valley from the reconstruction camera">
       <svg viewBox="0 0 ${width} ${height}" class="geo-horizon" role="img" aria-label="DEM-derived visible horizon, aligned to the illustrated landscape">
         <polygon points="${line} ${width},${height} 0,${height}" fill="#27382f"/>
-        <polyline points="${line}" stroke="#fff1ba" stroke-width="4" fill="none"/>
+        <polyline points="${line}" stroke="#fff1ba" stroke-width="7" fill="none"/>
       </svg>
     </div>
     <figcaption class="geo-control">
@@ -115,7 +117,7 @@ function details(profile: Profile) {
       <dt>Externally sourced elevation</dt><dd>${source}</dd>
       <dt>Derived terrain geometry</dt><dd>Projection and occlusion from a virtual camera. The centre-line section includes terrain hidden behind nearer slopes.</dd>
       <dt>Simulated vegetation</dt><dd>Seasonal growth responds to the replay. Individual plant positions and flowering are illustrative.</dd>
-      <dt>Illustrative visual detail</dt><dd>Sandstone colour, fynbos texture and haze interpret the geometry. The overview shows the study window, with the Eerste River valley opening toward Stellenbosch.</dd>
+      <dt>Illustrative visual detail</dt><dd>Image-generated sandstone, scrub and cloud materials are registered to the derived skyline and shaded using the frozen terrain depth. These details interpret the geometry. The overview shows the study window, with the Eerste River valley opening toward Stellenbosch.</dd>
     </dl>
     <p class="geo-caption">Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.</p>
     <p class="geo-caption"><a href="https://registry.opendata.aws/copernicus-dem/">Elevation data and licence</a> · <a href="https://www.capenature.co.za/uploads/files/Reserves/CapeNature-Jonkershoek-2025.pdf">CapeNature reserve map</a></p>`;
