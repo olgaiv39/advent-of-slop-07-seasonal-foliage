@@ -6,7 +6,7 @@ const site=process.argv[2]||'http://127.0.0.1:4173/advent-of-slop-07-seasonal-fo
 const capture=process.env.FOREST_CAPTURE==='1';
 const output='qa-output';
 const targetSizes=[
-  {width:1440,height:900},{width:1280,height:800},{width:768,height:1024},{width:390,height:844},{width:375,height:667},
+  {width:1440,height:900},{width:1280,height:800},{width:1024,height:768},{width:768,height:1024},{width:390,height:844},{width:375,height:667},
 ];
 const date=(page,day)=>page.locator('#date').fill(day);
 const tab=(page,mode)=>page.locator(`.tabs [data-mode="${mode}"]`).click();

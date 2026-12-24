@@ -1,3 +1,4 @@
+import { seasonalGrowth, seasonalPalette } from './phenology.js';
 import type { Frame } from '../model/index.js';
 import { clamp } from '../model/data.js';
 import { randomSource } from '../model/random.js';
@@ -17,8 +18,8 @@ function add(x:number,y:number,size:number,type:number){
   plants.push({x,y,size,type,phase:rng(),lean:(rng()-.5)*.37,
     cell:51+Math.min(92,Math.floor(x*12)+12*Math.floor(clamp((y-.61)/.34)*6)),shoots});
 }
-// Survey-style sketch of the visible rocky shoulder. Seeded colonies end at the
-// plate's soil edges. Positions use image coordinates so they survive viewport crops.
+// Illustrative colonies use image coordinates so they survive viewport crops.
+// Tall restios cluster toward the lower ground in the centre of the composition.
 const patches=[
   [.08,.87,.14,.12,16,2],[.19,.79,.085,.065,10,1],[.38,.85,.155,.095,19,2],
   [.54,.83,.09,.055,9,1],[.66,.91,.136,.096,14,0],[.85,.85,.12,.07,19,2],
@@ -54,6 +55,32 @@ function woody(c:CanvasRenderingContext2D,x:number,y:number,dx:number,dy:number,
   c.quadraticCurveTo(x+curl+width*.52,y+vy,x+width,y);
   c.closePath();c.fill();
 }
+// Quadratic centreline of the tapered stroke. Organs and branches share it.
+function branchPoint(end:number,other:number,bend:number,t:number,control=.47){
+  return 2*(1-t)*t*(end*control+other*bend)+t*t*end;
+}
+function restioNode(c:CanvasRenderingContext2D,x:number,y:number,len:number,wind:number,q:number,seed:number){
+  c.strokeStyle=q>.75?'#90946a':'#777f50';
+  c.lineWidth=Math.max(.31,len*.06);
+  c.beginPath();
+  for(let i=0;i<5;i++){
+    const a=(i-2)*.53+wind*.18;
+    c.moveTo(x,y);
+    c.quadraticCurveTo(x+a*len*.43,y-len*.38,x+a*len,y-len*(.56+.31*seed));
+  }
+  c.stroke();
+  c.fillStyle='#b3946b';
+  c.fillRect(x-len*.07,y-len*.13,len*.14,len*.26);
+}
+function heathTube(c:CanvasRenderingContext2D,x:number,y:number,side:number,len:number,seed:number,bloom:number){
+  c.strokeStyle='#7b7656';
+  c.lineWidth=Math.max(.32,len*.10);
+  c.beginPath();c.moveTo(x,y);c.lineTo(x+side*len*.61,y+len*.05);c.stroke();
+  c.strokeStyle=seed>.6?'#dfb5a4':'#c48c83';
+  c.lineWidth=Math.max(.55,len*.27*bloom);
+  c.beginPath();c.moveTo(x+side*len*.61,y+len*.05);
+  c.quadraticCurveTo(x+side*len*.83,y+len*.22,x+side*len*.85,y+len*.78);c.stroke();
+}
 export function attachAtlas(source:HTMLImageElement){
   // Three colour grades share the generated texture. Canvas tinting happens at
   // decode, leaving animation frames to draw simple image regions.
@@ -83,9 +110,8 @@ function organ(c:CanvasRenderingContext2D,atlas:Atlas,index:number,x:number,y:nu
 }
 function shrub(c:CanvasRenderingContext2D,p:Plant,x:number,y:number,scale:number,day:number,growth:number,drying:number,
   wind:number,time:number,atlas:Atlas,low:boolean,opacity:number){
-  const cycle=(offset:number)=>(.5+.5*Math.cos((day-offset-(p.phase-.5)*72)*Math.PI*2/365.2425));
-  const blossom=cycle(p.type===0?317:p.type===1?258:222)**3.6;
-  const renewal=cycle(212);
+  const {sugarbush,heath,renewal,restioHeads}=seasonalGrowth(day,p.phase);
+  const blossom=p.type===0?sugarbush:heath;
   const gust=(Math.sin(time*.96+p.phase*13)+.30*Math.sin(time*1.7+p.x*25))*wind;
   const h=scale*(.60+.38*growth+.12*renewal);
   if(h<3.5)return;
@@ -94,35 +120,41 @@ function shrub(c:CanvasRenderingContext2D,p:Plant,x:number,y:number,scale:number
   c.translate(x,y);
   const lean=p.lean+gust*.06;
   const twig=p.type!==0;
-  if(!twig)woody(c,0,0,h*lean,-h*.52,p.lean*.27,scale*.023,p.phase);
+
+  const trunkReach=h*lean;
+  const trunkBend=p.lean*.27;
+  if(!twig)woody(c,0,0,trunkReach,-h*.62,trunkBend,scale*.016,p.phase);
   for(const [n,s] of p.shoots.entries()){
     if(low&&h<32&&n%2===1)continue;
     const growthStage=clamp(.19+growth*1.13+s.birth*.70);
-    const trunk=twig?0:(.19+(n%4)*.105);
-    const ox=h*lean*trunk*1.5,oy=-h*trunk;
+    const trunk=twig?0:(.24+(n%4)*.17);
+    const ox=branchPoint(trunkReach,-h*.62,trunkBend,trunk);
+    const oy=branchPoint(-h*.62,0,0,trunk,.53);
     const dx=h*(s.spread*(twig?1.13:.79)+lean*.48+gust*s.tilt*.065)*growthStage;
     const dy=-h*s.reach*(twig?1.05:.77)*growthStage;
     woody(c,ox,oy,dx,dy,s.bend,Math.max(.26,scale*(twig?.009:.013)),s.tilt);
     const leafCount=h>25?s.leaves.length:3;
     for(let i=0;i<leafCount;i++){
       const r=s.leaves[i]!,q=(i+.78+r*.56)/(leafCount+.31),side=(i+n)%2?1:-1;
-      const ex=ox+dx*q-dy*s.bend*2*q*(1-q),ey=oy+dy*q;
+      const ex=ox+branchPoint(dx,dy,s.bend,q);
+      const ey=oy+branchPoint(dy,0,0,q,.53);
       const angle=side*(.66+r*.77)+lean+gust*(.11+r*.24);
       if(!twig){
-        const len=h*(.12+r*.12)*clamp(growthStage+(1-q)*.23)*(.96-q*.23);
+        const len=h*(.09+r*.085)*clamp(growthStage+(1-q)*.23)*(.96-q*.23);
         if(h>58&&i===2&&r>.41)woody(c,ex,ey,side*len*.60,-len*.24,.06,scale*.006,s.tilt);
-        organ(c,atlas,3,ex,ey,len,.66+r*.56,angle,side<0);
+        organ(c,atlas,3,ex,ey,len,.48+r*.36,angle,side<0);
       }else if(p.type===2){
-        organ(c,atlas,5,ex,ey,h*(.137+r*.20)*(.74+q*.33),.78+r*.32,angle*.60,side<0);
+        restioNode(c,ex,ey,h*(.071+r*.106)*(1-q*.48),gust,q,r);
       }else if(i>1&&blossom>.21){
-        organ(c,atlas,4,ex,ey,h*(.16+r*.17)*(.64+blossom*.34),.75+r*.33,angle*.48,side<0);
+        heathTube(c,ex,ey,side,h*(.035+r*.022),r,blossom);
+        organ(c,atlas,5,ex,ey,h*(.071+r*.08),.38+r*.14,angle*.47,side<0);
       }else{
-        organ(c,atlas,5,ex,ey,h*(.109+r*.12),.55+r*.19,angle*.48,side<0);
+        organ(c,atlas,5,ex,ey,h*(.071+r*.08),.38+r*.14,angle*.48,side<0);
       }
     }
     const tx=ox+dx,ty=oy+dy;
     if(!twig&&scale>24&&s.tilt>.19){
-      const size=h*(.14+s.tilt*.13),open=clamp((blossom-.31)*1.62+growth*.14-s.birth*.20);
+      const size=h*(.085+s.tilt*.098),open=clamp((blossom-.31)*1.62+growth*.14-s.birth*.20);
       const old=blossom<.12&&s.tilt>.41;
       if(old)organ(c,atlas,2,tx,ty,size*.80,.94,dx/h*1.1,n%2===0);
       else if(blossom>.14){
@@ -136,8 +168,8 @@ function shrub(c:CanvasRenderingContext2D,p:Plant,x:number,y:number,scale:number
         }
         c.globalAlpha=opacity;
       }
-    }else if(p.type===2&&drying>.48&&s.tilt>.25){
-      organ(c,atlas,2,tx,ty,h*.078,.61,dx/h*.8,n%2===0);
+    }else if(p.type===2&&restioHeads+drying>.84&&s.tilt>.32){
+      organ(c,atlas,2,tx,ty,h*.057,.58,dx/h*.8,n%2===0);
     }
   }
   c.restore();
@@ -170,11 +202,14 @@ export function paintBotany(c:CanvasRenderingContext2D,ground:Ground,w:number,h:
   amounts:Float32Array|undefined,wind:number,time:number,low:boolean,grades:CanvasImageSource[],
   excluded?:{x:number;root:number;width:number;height:number}){
   const demand=frame?.environment.forcingVpdKpa??.75;
+  const {summer}=seasonalPalette(day);
   for(const [i,p] of plants.entries()){
     const x=ground.left+p.x*ground.width,y=ground.top+p.y*ground.height,s=ground.height*p.size;
     if(x+s<0||x-s>w||y-s>h||y<0||(low&&i%2===1&&s<75))continue;
     const modelGrowth=amounts?.[p.cell]??frame?.growthPotential[p.cell]??.47;
-    const drying=clamp((1-(frame?.moisture[p.cell]??.5))*.74+demand*.16);
+    const optical=frame?.ndvi[p.cell]??NaN;
+    const green=Number.isFinite(optical)?clamp(optical):.51;
+    const drying=clamp(summer*.61+demand*.11+(1-green)*.18);
     const distance=clamp((p.y-.715)/.25);
     let alpha=.40+.57*distance;
     if(excluded){

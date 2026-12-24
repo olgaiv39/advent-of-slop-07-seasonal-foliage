@@ -1,0 +1,83 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const { chromium } = require(process.env.FOREST_PLAYWRIGHT || 'playwright');
+const site = process.argv[2];
+const result = process.env.FOREST_GEO_CAPTURE || 'qa-geography';
+const viewportSizes = [[1440,900],[1280,800],[1024,768],[768,1024],[390,844],[375,667]];
+
+async function cadence(page) {
+  return page.evaluate(async () => {
+    const app = document.querySelector('#app');
+    const before = Number(app.dataset.renderCount);
+    const start = performance.now();
+    await new Promise(resolve => setTimeout(resolve, 4200));
+    return {frames: Number(app.dataset.renderCount)-before, seconds:(performance.now()-start)/1000};
+  });
+}
+
+(async () => {
+  await fs.mkdir(result, {recursive:true});
+  const browser = await chromium.launch({executablePath:process.env.FOREST_CHROMIUM || undefined});
+  console.log('GEOGRAPHY_CHROMIUM', browser.version());
+  try {
+    for (const [width,height] of viewportSizes) {
+      const touch=width<641;
+      const context=await browser.newContext({viewport:{width,height},isMobile:touch,hasTouch:touch,reducedMotion:'reduce'});
+      const page=await context.newPage();
+      const errors=[];
+      page.on('pageerror',error=>errors.push(String(error)));
+      await page.goto(site);
+      await page.locator('#app[data-ready=true]').waitFor();
+      await page.waitForLoadState('networkidle');
+      assert.equal(await page.locator('#geo-toggle').getAttribute('aria-expanded'),'false');
+      await page.screenshot({path:`${result}/observe-${width}.jpg`,quality:85});
+      const toggle=page.locator('#geo-toggle');
+      if(touch)await toggle.tap();else {await toggle.focus();await page.keyboard.press('Enter');}
+      await page.locator('#terrain-reveal').waitFor();
+      await page.locator('.geo-plate img').evaluate(image=>image.decode());
+      assert.match(await page.locator('.geo-caption').first().textContent(),/18\.948° E.*119° true/);
+      assert.equal(await page.locator('[aria-label*="aligned to the illustrated landscape"]').count(),1);
+      const reveal=page.locator('#terrain-reveal');
+      await reveal.focus();
+      await page.keyboard.press('End');
+      assert.equal(await page.locator('.geo-horizon').evaluate(el=>getComputedStyle(el).opacity),'1');
+      assert.equal(await page.locator('#terrain-reveal-value').textContent(),'100%');
+      if(width===1440||width===390)await page.screenshot({path:`${result}/lens-${width}.jpg`,quality:87});
+      await page.keyboard.press('Escape');
+      assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+      assert.ok(await toggle.evaluate(el=>document.activeElement===el));
+      await page.locator('#lens-toggle').click();
+      await page.locator('.specimen-facts summary').click();
+      for(const [index,family] of ['Proteaceae','Ericaceae','Restionaceae'].entries()){
+        await page.locator(`[data-species="${index}"]`).click();
+        assert.match(await page.locator('#species-text').textContent(),new RegExp(family));
+        assert.ok((await page.locator('#species-facts').textContent()).length>120);
+      }
+      await page.locator('#lens-toggle').click();
+      await page.locator('.tabs [data-mode="beneath"]').click();
+      assert.equal(await page.locator('#env-map .map-cell').count(),144);
+      if(width===1440) {
+        const cdp=await context.newCDPSession(page);
+        await cdp.send('Emulation.setPageScaleFactor',{pageScaleFactor:1.5});
+        assert.ok(await page.locator('#layer').isEnabled());
+      }
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+      assert.deepEqual(errors,[]);
+      console.log('GEOGRAPHY_VIEWPORT',width,height);
+      await context.close();
+    }
+    const mobile={width:390,height:844};
+    for (const viewport of [{width:1440,height:900},mobile]) {
+      const context=await browser.newContext({viewport});
+      const page=await context.newPage();
+      await page.goto(site);
+      await page.locator('#app[data-ready=true]').waitFor();
+      await page.waitForLoadState('networkidle');
+      if(await page.getByRole('button',{name:'Play timeline'}).isVisible())await page.locator('#play').click();
+      const sample=await cadence(page);
+      assert.ok(sample.frames/sample.seconds>15);
+      console.log('GEOGRAPHY_CADENCE',JSON.stringify({viewport,...sample,fps:sample.frames/sample.seconds}));
+      await context.close();
+    }
+  } finally {await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

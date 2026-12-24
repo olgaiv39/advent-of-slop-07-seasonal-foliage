@@ -7,29 +7,117 @@ on:
       - 'src/experience/**'
       - 'public/geography/**'
       - 'tools/*visual*'
-      - 'tests/geograph*'
+      - 'tests/*geograph*'
+      - 'tests/test_visual_terrain.py'
       - '.github/workflows/geographic-review.yml'
 permissions:
   contents: read
 jobs:
-  terrain:
+  browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 18
+    env:
+      VITE_SITE_URL: https://olgaiv39.github.io/advent-of-slop-07-seasonal-foliage
+      FOREST_CAPTURE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: |
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Reproduce visual terrain from public GLO-30
+        run: |
           sudo apt-get -qq update
           sudo apt-get -qq install gdal-bin
-          pip install numpy==2.2.6 Pillow==11.3.0
-      - name: Reproduce visual geometry from public GLO-30
-        run: |
+          pip install -q -r pipeline/requirements.txt Pillow==11.3.0
           bash tools/fetch_visual_dem.sh "$RUNNER_TEMP/forest-dem"
-          python tools/visual_terrain.py --glo30 "$RUNNER_TEMP/forest-dem/jonkershoek-glo30.tif" --out "$RUNNER_TEMP/forest-visual"
+          if ! grep -q '"support":"glo30"' public/geography/profile.json; then
+            python tools/visual_terrain.py --glo30 "$RUNNER_TEMP/forest-dem/jonkershoek-glo30.tif"
+          fi
+          sha256sum public/geography/*
+      - name: Build and verify science
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          python -m pipeline verify
+          python -m unittest discover -s tests -v
+          python -m pipeline.exploratory --check
+          node pipeline/benchmark.mjs --check
+          pnpm test:model
+      - name: Validate baseline and revised pages
+        run: |
+          npm install --prefix "$RUNNER_TEMP/forest-browser" --no-save playwright@1.58.2
+          export FOREST_PLAYWRIGHT="$RUNNER_TEMP/forest-browser/node_modules/playwright"
+          if command -v google-chrome > /dev/null; then
+            export FOREST_CHROMIUM="$(command -v google-chrome)"
+          else
+            "$RUNNER_TEMP/forest-browser/node_modules/.bin/playwright" install chromium
+          fi
+          path=advent-of-slop-07-seasonal-foliage
+          mkdir -p "$RUNNER_TEMP/forest-www/$path"
+          cp -a dist/. "$RUNNER_TEMP/forest-www/$path/"
+          python -m http.server 4173 --bind 127.0.0.1 --directory "$RUNNER_TEMP/forest-www" > "$RUNNER_TEMP/forest-server.log" 2>&1 &
+          trap 'kill $!' EXIT
+          local_site="http://127.0.0.1:4173/$path/"
+          curl --retry 5 --retry-connrefused --retry-delay 1 -fsS "$local_site" -o /dev/null
+          FOREST_GEO_CAPTURE=qa-geography node tests/geography-browser.cjs "$local_site"
+          node tests/experience-browser.cjs "$local_site"
+          node tests/refinement-browser.cjs "$local_site"
+          node tests/model-browser.cjs "$local_site"
+          node tests/research-browser.cjs "$local_site"
+          mkdir -p qa-after
+          mv qa-output qa-after/experience
+          node tests/experience-browser.cjs "$VITE_SITE_URL/"
+          mv qa-output qa-before
+      - name: Prepare review assets
+        if: always()
+        run: |
+          python - <<'PY'
+          import base64
+          from pathlib import Path
+          from PIL import Image, ImageOps, ImageDraw
+          root=Path('qa-geography')
+          root.mkdir(exist_ok=True)
+          preview=Path('qa-after/experience/preview.png')
+          if not preview.exists():
+              preview=Path('qa-output/preview.png')
+          if preview.exists():
+              image=Image.open(preview).convert('RGB')
+              assert image.size==(1200,630)
+              image.quantize(colors=256).save(root/'preview.png',optimize=True)
+          captures=list(sorted(root.glob('*.jpg')))
+          for folder in ['qa-before','qa-after/experience','qa-output']:
+              captures.extend(sorted(Path(folder).glob('0[1-7]-*.jpg')))
+          if captures:
+              sheet=Image.new('RGB',(960,210*((len(captures)+2)//3)), '#ede6d7')
+              text=ImageDraw.Draw(sheet)
+              for i,path in enumerate(captures):
+                  x,y=i%3*320,i//3*210
+                  thumb=ImageOps.contain(Image.open(path).convert('RGB'),(310,185))
+                  sheet.paste(thumb,(x+(320-thumb.width)//2,y+5))
+                  text.text((x+5,y+193),f'{path.parent.name}/{path.stem}',fill='#203529')
+              sheet.save(root/'contact.jpg',quality=78,optimize=True)
+          for path in [*Path('public/geography').glob('*'),root/'contact.jpg',root/'preview.png']:
+              if path.is_file():
+                  encoded=base64.b64encode(path.read_bytes()).decode('ascii')
+                  for i in range(0,len(encoded),12000):
+                      print(f'FOREST_ASSET {path.name} {i} {encoded[i:i+12000]}')
+          PY
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        if: always()
         with:
-          name: jonkershoek-glo30-visual
-          path: ${{ runner.temp }}/forest-visual/
+          name: geographic-fidelity-review
+          path: |
+            qa-geography/
+            qa-after/
+            qa-before/
+            qa-output/
+            qa-refinement/
+            public/geography/
           retention-days: 30

@@ -10,7 +10,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 # WGS84 longitude / latitude. Azimuth clockwise from true north.
-LON, LAT, BEARING, FOV, PITCH = 18.976, -34.010, 125, 68, -5
+LON, LAT, BEARING, FOV, PITCH = 18.948, -33.982, 119, 68, 0
 EYE_ABOVE_SURFACE = 3
 WIDTH, HEIGHT = 1536, 960
 FAR = 18_000
@@ -62,7 +62,8 @@ def projected_y(z, depth, camera_z, width=WIDTH, height=HEIGHT):
     image_up = up * math.cos(p) - depth * math.sin(p)
     image_depth = depth * math.cos(p) + up * math.sin(p)
     focal_px = width / (2 * math.tan(math.radians(FOV / 2)))
-    return height / 2 - focal_px * image_up / image_depth
+    safe_depth = np.where(image_depth > 0, image_depth, np.nan)
+    return height / 2 - focal_px * image_up / safe_depth
 
 
 def skyline(y):
@@ -73,8 +74,8 @@ def skyline(y):
 
 def load_raster(path):
     info = json.loads(subprocess.check_output(['gdalinfo', '-json', str(path)]))
-    if not any(item.get('code') == 4326 for item in info.get('stac', {}).values()
-               if isinstance(item, dict)) and 'WGS 84' not in info['coordinateSystem']['wkt']:
+    wkt = info['coordinateSystem']['wkt']
+    if not wkt.startswith('GEOGCRS[') or 'ID["EPSG",4326]' not in wkt:
         raise ValueError('Expected a WGS84 longitude/latitude input raster')
     west, dx, sx, north, sy, dy = info['geoTransform']
     cols, rows = info['size']
@@ -141,6 +142,19 @@ def render(grid, bounds, out, high_resolution):
     rng = np.random.default_rng(108)
     grain = rng.normal(0, 1.8, (HEIGHT, WIDTH, 1))
     Image.fromarray(np.uint8(np.clip(plate+grain,0,255))).save(out/'valley.webp', quality=87, method=6)
+    # North-up overview. Its pixel extent is the scene's geographic domain.
+    overview_y, overview_x = np.mgrid[0:144, 0:160]
+    west, south, east_bound, north_bound = bounds
+    map_lon = west + (overview_x + .5) / 160 * (east_bound - west)
+    map_lat = north_bound - (overview_y + .5) / 144 * (north_bound - south)
+    half_x = (east_bound - west) / (2 * grid.shape[1])
+    half_y = (north_bound - south) / (2 * grid.shape[0])
+    map_z = sample(grid, bounds, np.clip(map_lon, west + half_x*1.001, east_bound - half_x*1.001),
+                   np.clip(map_lat, south + half_y*1.001, north_bound - half_y*1.001))
+    slope_n, slope_e = np.gradient(map_z)
+    tone = np.clip(.55 + map_z/4100 + (slope_n-slope_e)/145, .36, 1)
+    Image.fromarray(np.uint8(tone[..., None] * np.array([207, 213, 182]))).save(
+        out/'overview.webp', quality=82)
     count = 192
     # Camera-axis cross-section, sampled independently of the visible horizon.
     along = np.linspace(0, FAR, 121)
@@ -153,7 +167,7 @@ def render(grid, bounds, out, high_resolution):
         'bounds': list(bounds), 'dimensions': [WIDTH, HEIGHT], 'maxDistanceM': FAR,
         'elevationRangeM': [int(math.floor(grid.min())), int(math.ceil(grid.max()))],
         'support': 'glo30' if high_resolution else 'aggregate',
-        'horizon': [[round(float(crest[i]/HEIGHT), 4), round(float(distances[crest_index[i]])),
+        'horizon': [[round(float(crest[i]/HEIGHT), 6), round(float(distances[crest_index[i]])),
                      round(float(z[crest_index[i],i]))] for i in np.arange(count)*(WIDTH//count)+WIDTH//count//2],
         'section': [round(float(v)) for v in section[:available]],
         'sectionStepM': int(along[1]),

@@ -2,6 +2,7 @@ import type { Frame } from '../model/index.js';
 import { clamp } from '../model/data.js';
 import { randomSource } from '../model/random.js';
 import { copy, scenarioNames, showDate, species, title } from './copy.js';
+import { seasonalPalette } from './phenology.js';
 import { attachAtlas, paintBotany } from './botany.js';
 
 const artBase=new URL('./art/',document.baseURI);
@@ -10,7 +11,8 @@ function image(name:string) {
   img.src=new URL(name+'.webp',artBase).href;
   return img;
 }
-const plate=image('jonkershoek');
+const plate=new Image();
+plate.src=new URL('./geography/valley.webp',document.baseURI).href;
 const portraits:(HTMLImageElement|undefined)[]=[];
 const parts=image('botanical-parts');
 let grades:CanvasImageSource[]=[];
@@ -29,9 +31,9 @@ function cover(c:CanvasRenderingContext2D,img:HTMLImageElement,w:number,h:number
 }
 const finite=(x:number|undefined,fallback:number)=>x!==undefined&&Number.isFinite(x)?x:fallback;
 function grade(c:CanvasRenderingContext2D,w:number,h:number,day:number,rain:number,time:number,low:boolean) {
-  const winter=.5-.5*Math.cos((day-20)*Math.PI*2/365.2425);
+  const {winter,summer}=seasonalPalette(day);
   c.fillStyle=`rgba(79,116,132,${winter*.17+Math.min(.15,rain*.011)})`;c.fillRect(0,0,w,h);
-  c.fillStyle=`rgba(174,122,55,${(1-winter)*.13})`;c.fillRect(0,0,w,h);
+  c.fillStyle=`rgba(174,122,55,${summer*.065})`;c.fillRect(0,0,w,h);
   if(low)return;
   const mist=c.createRadialGradient(w*(.43+.06*Math.sin(time*.06)),h*.54,0,w*.48,h*.56,w*.43);
   mist.addColorStop(0,`rgba(218,228,215,${.038+winter*.09})`);
@@ -40,8 +42,8 @@ function grade(c:CanvasRenderingContext2D,w:number,h:number,day:number,rain:numb
   const shade=c.createRadialGradient(shadeX,shadeY,0,shadeX,shadeY,w*.35);
   shade.addColorStop(0,'#1c342526');shade.addColorStop(1,'#1c342500');
   c.fillStyle=shade;c.fillRect(0,h*.09,w,h*.57);
-  const halo=c.createRadialGradient(w*.85,h*.22,0,w*.85,h*.22,w*.47);
-  halo.addColorStop(0,`rgba(248,221,160,${.05+.035*Math.sin(time*.13)})`);halo.addColorStop(1,'#e1cf9d00');
+  const halo=c.createRadialGradient(w*.77,h*.15,0,w*.77,h*.15,w*.45);
+  halo.addColorStop(0,`rgba(248,221,160,${.06+summer*.02})`);halo.addColorStop(1,'#e1cf9d00');
   c.fillStyle=halo;c.fillRect(0,0,w,h*.72);
 }
 function atmosphere(c:CanvasRenderingContext2D,w:number,h:number,time:number,low:boolean,rain:number,wind:number) {
@@ -72,7 +74,7 @@ function painting(c:CanvasRenderingContext2D,w:number,h:number,date:string,frame
   const rain=frame?.environment.forcingPrecipitationMm??0;
   const wind=clamp((frame?.environment.windMPerSecond??3)*.10);
   c.fillStyle='#29352c';c.fillRect(0,0,w,h);
-  const ground=isImage(plate)?cover(c,plate,w,h,w<h?.65:.52):{left:0,top:0,width:w,height:h};
+  const ground=isImage(plate)?cover(c,plate,w,h,w<h?.49:.50):{left:0,top:0,width:w,height:h};
   grade(c,w,h,day,rain,time,low);
   const specimen=lens===null?undefined:portraits[lens];
   const size=Math.min(h*.70,w*(w<h?.61:.52));
