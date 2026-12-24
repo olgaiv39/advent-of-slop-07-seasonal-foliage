@@ -34,7 +34,7 @@ FROM python:3.12.16-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7a
 WORKDIR /workspace
 ENV PYTHONDONTWRITEBYTECODE=1
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libexpat1 \
+    && apt-get install -y --no-install-recommends libatomic1 libexpat1 \
     && rm -rf /var/lib/apt/lists/*
 COPY pipeline/requirements.txt docker/research-constraints.txt /tmp/
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
