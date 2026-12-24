@@ -108,7 +108,7 @@ jobs:
           export FOREST_PLAYWRIGHT="$NODE_PATH/playwright" FOREST_CHROMIUM="$CHROME_BIN"
           export FOREST_GEO_CAPTURE=qa-output/geography FOREST_CHECK_ALIGNMENT=1
           node tests/geography-browser.cjs "$url"
-          python3 -m pip install --target "$RUNNER_TEMP/forest-validation" Pillow==11.3.0
+          python3 -m pip install --target "$RUNNER_TEMP/forest-validation" Pillow==11.3.0 numpy==2.2.6
           PYTHONPATH="$RUNNER_TEMP/forest-validation" python3 tools/verify_visual_alignment.py qa-output/geography
       - name: Capture service logs
         if: always()
