@@ -42,8 +42,14 @@ async function cadence(page) {
       await page.keyboard.press('End');
       assert.equal(await page.locator('.geo-horizon').evaluate(el=>getComputedStyle(el).opacity),'1');
       assert.equal(await page.locator('#terrain-reveal-value').textContent(),'100%');
-      if(width===1440||width===390)await page.screenshot({path:`${result}/lens-${width}.jpg`,quality:87});
+      if(width===1440||width===390){
+        await page.screenshot({path:`${result}/lens-${width}.jpg`,quality:87});
+        await page.keyboard.press('Home');
+        await page.screenshot({path:`${result}/lens-art-${width}.jpg`,quality:87});
+      }
       await page.keyboard.press('Escape');
+      await page.locator('#geographic-lens').waitFor({state:'hidden'});
+      await page.waitForFunction(()=>document.querySelector('#geo-toggle').getAttribute('aria-expanded')==='false');
       assert.equal(await toggle.getAttribute('aria-expanded'),'false');
       assert.ok(await toggle.evaluate(el=>document.activeElement===el));
       await page.locator('#lens-toggle').click();

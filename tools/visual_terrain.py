@@ -88,6 +88,21 @@ def load_raster(path):
     return z, (west, north + dy * rows, west + dx * cols, north)
 
 
+def field(x, y, period, seed):
+    """Continuous seeded material noise in a metre-scale plane."""
+    px, py = x/period, y/period
+    ix, iy = np.floor(px).astype(np.int64), np.floor(py).astype(np.int64)
+    fx, fy = px-ix, py-iy
+    sx, sy = fx*fx*(3-2*fx), fy*fy*(3-2*fy)
+
+    def corner(dx, dy):
+        value = (ix+dx)*374761393 + (iy+dy)*668265263 + seed*1274126177
+        return (((value ^ (value >> 13))*1274126177) & 0xFFFF)/65535.0
+
+    return ((1-sy)*((1-sx)*corner(0,0)+sx*corner(1,0)) +
+            sy*((1-sx)*corner(0,1)+sx*corner(1,1)))
+
+
 def material(grid, bounds, east, north, z, distance):
     """Illustrative material using slope, aspect, strata and distance haze."""
     dx, dy = local_scales(LAT)
@@ -100,14 +115,23 @@ def material(grid, bounds, east, north, z, distance):
     steep = np.hypot(step_e, step_n)
     light = np.clip((.72 + .46*step_e - .37*step_n)/np.sqrt(1+steep**2), .18, 1)
     z = np.nan_to_num(z)
-    fold = np.sin(z*.067 + east*.0008 - north*.00054)
-    band = .5 + .5*np.sin(z*.023 + east*.0011 + north*.0008)
-    scrub = np.array([59, 73, 52.]) + np.stack([band*14, band*12, band*9], -1)
-    stone = np.array([115, 104, 93.]) + (fold*9 + band*13)[..., None]
-    rock = np.clip((steep-.19)*1.12 + fold*.11 + (z-950)*.00008, 0, .92)[..., None]
-    colour = (scrub*(1-rock)+stone*rock) * (.43+.86*light[..., None])
-    fleck = (np.sin(east*.23 + north*.19) * np.sin(east*.11 - north*.23))
-    colour += (fleck*(5+rock[..., 0]*6))[..., None]
+    broad = field(east, north, 370, 9)
+    fractured = field(east, north, 61, 81)
+    coarse = field(east, north, 10, 87)
+    detail = field(east, north, 1.7, 37)
+    grains = field(east, north, .17, 15)
+    fold = np.sin(z*.083 + east*.0008 - north*.00054 + fractured*1.1)
+    bed = np.sin(z*.028 + east*.0011 + north*.0008 + broad*1.8)
+    scrub = np.array([53, 65, 45.]) + np.stack([broad*38, broad*31, broad*19], -1)
+    # A thin, uneven sandstone palette suggests bedding, not mapped lithology.
+    stone = np.array([128, 119, 106.]) + (fold*10 + bed*15 + fractured*24)[..., None]
+    patch = .39*broad + .34*coarse + .27*detail
+    outcrop = np.maximum(0, patch-.52)*2.1
+    rock = np.clip((steep-.29)*1.12 + fold*.11 + bed*.12 + outcrop, 0, .98)[..., None]
+    close_detail = (detail-.5)*23 + (grains-.5)*22
+    fleck = (coarse-.5)*19 + (fractured-.5)*19 + close_detail*np.exp(-distance/90)
+    colour = (scrub*(1-rock)+stone*rock) * (.44+.82*light[..., None])
+    colour += fleck[..., None]
     haze = (1 - np.exp(-distance/9000.))[..., None]
     return np.clip(colour*(1-haze) + np.array([152, 165, 165])*haze, 0, 255)
 
@@ -125,18 +149,27 @@ def render(grid, bounds, out, high_resolution):
     if not np.isfinite(crest).all():
         raise ValueError('View extends beyond the source')
     colour = material(grid, bounds, east, north, z, distances[:, None])
-    rows = np.linspace(0, 1, HEIGHT)[:, None, None]
-    sky = np.array([112, 145, 159])*(1-rows)**2 + np.array([222, 222, 201])*(1-(1-rows)**2)
-    plate = np.broadcast_to(sky, (HEIGHT, WIDTH, 3)).copy()
-    # Back to front. The nearest terrain sample above a pixel claims that pixel.
+    yy, xx = np.mgrid[0:HEIGHT, 0:WIDTH]
+    pale = (1-(1-yy/HEIGHT)**2)[..., None]
+    sky = np.array([105, 137, 154])*(1-pale) + np.array([220, 218, 198])*pale
+    cloud = np.clip((field(xx*.63, yy*1.7, 260, 28)-.49)*57, 0, 27)
+    cloud *= (.45+.55*field(xx, yy, 112, 22))*(1-yy/HEIGHT)
+    plate = sky + cloud[..., None]
+    # Near to far. Each column's current upper edge is its occlusion frontier.
     for col in range(WIDTH):
-        edge = HEIGHT
+        edge, previous = HEIGHT, None
         for d in np.flatnonzero(np.isfinite(y[:, col])):
             next_edge = max(0, math.floor(y[d, col]))
             if next_edge >= edge:
+                previous = None
                 continue
-            plate[next_edge:edge,col] = colour[d,col]
-            edge = next_edge
+            current = colour[d,col]
+            if previous is None:
+                plate[next_edge:edge,col] = current
+            else:
+                mix = np.linspace(0, 1, edge-next_edge, endpoint=False)[:,None]
+                plate[next_edge:edge,col] = current*(1-mix) + previous*mix
+            edge, previous = next_edge, current
             if edge == 0:
                 break
     rng = np.random.default_rng(108)
