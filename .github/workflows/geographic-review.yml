@@ -79,7 +79,6 @@ jobs:
         if: always()
         run: |
           python - <<'PY'
-          import base64
           from pathlib import Path
           from PIL import Image, ImageOps, ImageDraw
           root=Path('qa-geography')
@@ -115,11 +114,6 @@ jobs:
                       sheet.paste(thumb,(x+(480-thumb.width)//2,y+5))
                       text.text((x+8,y+312),f'{label} / {path.stem}',fill='#203529')
               sheet.save(root/'before-after.jpg',quality=87,optimize=True)
-          for path in [root/'preview.png',root/'before-after.jpg',root/'contact.jpg']:
-              if path.exists():
-                  data=base64.b64encode(path.read_bytes()).decode('ascii')
-                  for i in range(0,len(data),12000):
-                      print(f'FOREST_ASSET {path.name} {i} {data[i:i+12000]}')
           PY
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
         if: always()

@@ -6,13 +6,23 @@ const result = process.env.FOREST_GEO_CAPTURE || 'qa-geography';
 const viewportSizes = [[1440,900],[1280,800],[1024,768],[768,1024],[390,844],[375,667]];
 
 async function cadence(page) {
-  return page.evaluate(async () => {
-    const app = document.querySelector('#app');
-    const before = Number(app.dataset.renderCount);
-    const start = performance.now();
-    await new Promise(resolve => setTimeout(resolve, 4200));
-    return {frames: Number(app.dataset.renderCount)-before, seconds:(performance.now()-start)/1000};
-  });
+  return page.evaluate(()=>new Promise((resolve,reject)=>{
+    const app=document.querySelector('#app');
+    const points=[];
+    const timer=setTimeout(()=>{
+      observer.disconnect();
+      reject(new Error('Animation sample timed out'));
+    },11000);
+    const observer=new MutationObserver(()=>{
+      points.push({count:Number(app.dataset.renderCount),time:performance.now()});
+      if(points.length<6)return;
+      observer.disconnect();
+      clearTimeout(timer);
+      const first=points[0],last=points.at(-1);
+      resolve({frames:last.count-first.count,seconds:(last.time-first.time)/1000});
+    });
+    observer.observe(app,{attributes:true,attributeFilter:['data-render-count']});
+  }));
 }
 
 async function preview(browser) {
@@ -89,6 +99,10 @@ async function preview(browser) {
       await page.locator('.tabs [data-mode="beneath"]').click();
       assert.equal(await page.locator('#env-map .map-cell').count(),144);
       if(width===1440) {
+        await page.locator('#layer').selectOption('ndvi');
+        assert.match(await page.locator('#layer-metadata').textContent(),/Sentinel-2 L2A.*Monthly composites/);
+        await page.locator('#layer').selectOption('rain');
+        assert.match(await page.locator('#layer-metadata').textContent(),/ERA5 reanalysis.*0.25°/);
         const cdp=await context.newCDPSession(page);
         await cdp.send('Emulation.setPageScaleFactor',{pageScaleFactor:1.5});
         assert.ok(await page.locator('#layer').isEnabled());
@@ -100,15 +114,17 @@ async function preview(browser) {
     }
     const mobile={width:390,height:844};
     for (const viewport of [{width:1440,height:900},mobile]) {
-      const context=await browser.newContext({viewport});
+      const context=await browser.newContext({viewport,hasTouch:viewport===mobile,isMobile:viewport===mobile});
       const page=await context.newPage();
       await page.goto(site);
       await page.locator('#app[data-ready=true]').waitFor();
       await page.waitForLoadState('networkidle');
       if(await page.getByRole('button',{name:'Play timeline'}).isVisible())await page.locator('#play').click();
+      await page.locator('#play[aria-label="Pause timeline"]').waitFor();
       const sample=await cadence(page);
-      assert.ok(sample.frames/sample.seconds>15);
-      console.log('GEOGRAPHY_CADENCE',JSON.stringify({viewport,...sample,fps:sample.frames/sample.seconds}));
+      const fps=sample.frames/sample.seconds;
+      console.log('GEOGRAPHY_CADENCE',JSON.stringify({viewport,...sample,fps}));
+      assert.ok(fps>15,'The landscape should continue to render during playback');
       await context.close();
     }
   } finally {await browser.close();}
