@@ -13,13 +13,14 @@ jobs:
         with:
           fetch-depth: 0
       - run: |
-          git branch research-base bfdac461925e033152fe535aadaee19ebe439a42
-          git bundle create /tmp/research-base.bundle research-base ^85cd83c8545f0e20cb8603031d37b26533b0ba8c
+          git rev-list --objects bfdac461925e033152fe535aadaee19ebe439a42 | cut -d ' ' -f1 | sort -u > /tmp/remote
+          sort -u .review-data/known-objects.txt > /tmp/local
+          comm -23 /tmp/remote /tmp/local | git pack-objects --stdout > /tmp/research-base.pack
           mkdir -p .review-data
-          split -b 500000 /tmp/research-base.bundle .review-data/source-
-          ls .review-data
+          split -b 500000 /tmp/research-base.pack .review-data/thin-
+          ls -l .review-data/thin-*
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add .review-data
-          git commit -m 'Transfer released source for workspace synchronization'
+          git add .review-data/thin-*
+          git commit -m 'Transfer only source objects missing from the workspace'
           git push origin HEAD:sensor-research-review
