@@ -8,6 +8,14 @@ WGS84 bounds in west, south, east, north order are **18.900, −34.100, 19.150, 
 
 Jonkershoek Nature Reserve is a mountain catchment dominated by mountain fynbos. The mapped vegetation includes Kogelberg Sandstone Fynbos, Cape Winelands Shale Fynbos and patches of indigenous forest. The landscape also includes plantations, cropland and other non-fynbos cover. Summers are generally hot and dry, and winters cooler and wetter. Evergreen shrubland can retain greenness despite changes in water stress, and species and functional groups respond differently. [CapeNature reserve guide](https://www.capenature.co.za/uploads/files/Reserves/CapeNature-Jonkershoek-2025.pdf) · [Stellenbosch vegetation map](https://stellenbosch.gov.za/wp-content/uploads/library/2021/Agenda.42nd-Council.2016-06-15.Part-1.pdf#page=98) · [SAEON catchment context](https://fynbos.saeon.ac.za/?p=3183)
 
+### Earlier coverage snapshot
+
+The earlier 2021–2025 export at commit `8e4fbd75b4849d8c1dadf24eb392f102dbe55d23` used WGS84 bounds `[18.950, -34.100, 19.150, -33.900]`. The narrower window excluded the published Jonkershoek field site. The same Globe-LFMC 2.0 workbook still supplied 51 means in the 75 km search. The current window includes those means, four of which carry isolation flags. Neither export has a field sample during 2021–2025.
+
+The earlier export retained 89 Sentinel-2 acquisitions from Earth Search, compared with 102 in the current export using Earth Search and Planetary Computer fallback. The extent and acquisition method both changed, so the counts cannot isolate the effect of the boundary. The CHIRPS polygon average and the Copernicus GLO-30 and ESA WorldCover grid summaries were recalculated for the wider window. The daily ERA5 and ERA5-Land export is byte-identical across the two snapshots.
+
+For matching archived files, the earlier `pipeline/study.json` Git blob is `844ebbe8db1aecc73f5ddee6abf7de0657358a5a` and `public/data/provenance.json` is `487d4622e8be098eef9e534aed5286d4dcc83f3e`. That manifest records the original source URLs and each export's SHA-256. Use the current [export manifest](../public/data/provenance.json) for the published analysis.
+
 ## Data and methods
 
 | Source | Native support | Export |
