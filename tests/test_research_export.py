@@ -1,5 +1,7 @@
 import copy
 import hashlib
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -31,9 +33,30 @@ def example():
 class EvidenceVerification(unittest.TestCase):
     def test_digest_and_metric_recompute(self):
         value = verify(example(), Path("public/data"))
-        self.assertEqual(value["checkedInputFiles"], ["provenance.json", "model/coefficients.json"])
+        self.assertEqual(value["checkedInputFiles"], ["provenance.json", "model/coefficients.json",
+                                                   "chirps.json", "daily.json", "field.json",
+                                                   "terrain.json", "vegetation.json"])
         self.assertAlmostEqual(value["baseline"]["rmse"], 0.2)
         self.assertAlmostEqual(value["degraded"]["rmse"], 0.3)
+
+    def test_rejects_modified_payload_with_unchanged_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory) / "data"
+            shutil.copytree("public/data", data)
+            daily = data / "daily.json"
+            daily.write_bytes(daily.read_bytes().replace(b"2021", b"2022", 1))
+            with self.assertRaisesRegex(ValueError, "Dataset payload mismatch: daily.json"):
+                verify(example(), data)
+
+    def test_boolean_cell_identifiers_are_invalid(self):
+        value = example()
+        value["result"]["baseline"]["evaluation"][0]["cell"] = True
+        with self.assertRaisesRegex(ValueError, "alignment mismatch"):
+            verify(value)
+        value = example()
+        value["result"]["degraded"]["observations"][0]["cell"] = False
+        with self.assertRaisesRegex(ValueError, "observation mismatch"):
+            verify(value)
 
     def test_schema_one_recalculates_metrics(self):
         value = example()

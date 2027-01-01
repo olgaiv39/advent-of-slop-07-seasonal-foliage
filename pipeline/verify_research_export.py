@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 from statistics import mean
 
+DATA_PAYLOADS = ('chirps.json', 'daily.json', 'field.json', 'terrain.json', 'vegetation.json')
+
 def require(condition, reason):
     if not condition:
         raise ValueError(reason)
@@ -29,7 +31,8 @@ def verify_arm(arm, conf, cells):
     require(len(expected_sensors) == len(set(expected_sensors)), "Duplicate configured sensor")
     require(all(type(cell) is int and 0 <= cell < 144 and cell not in cells for cell in expected_sensors),
             "Sensor outside the grid or included in holdout")
-    require([item["cell"] for item in observations] == expected_sensors, "Sensor/observation mismatch")
+    require(all(type(item["cell"]) is int for item in observations) and
+            [item["cell"] for item in observations] == expected_sensors, "Sensor/observation mismatch")
     values = [item["value"] for item in observations if item["value"] is not None]
     require(all(numeric(value) and 0 <= value <= 1 for value in values), "Invalid observed value")
     estimate, spread = arm["estimate"], arm["std"]
@@ -38,7 +41,8 @@ def verify_arm(arm, conf, cells):
     if values:
         require(isinstance(estimate, list) and len(estimate) == 144 and
                 all(numeric(v) and 0 <= v <= 1 for v in estimate), "Invalid grid prediction")
-        require([row["cell"] for row in rows] == cells, "Holdout/evaluation alignment mismatch")
+        require(all(type(row["cell"]) is int for row in rows) and
+                [row["cell"] for row in rows] == cells, "Holdout/evaluation alignment mismatch")
         if conf["method"] == "gp":
             require(isinstance(spread, list) and len(spread) == 144 and nonnegative(spread), "Invalid GP grid spread")
         else:
@@ -79,7 +83,9 @@ def verify_arm(arm, conf, cells):
 def verify(data, dataset_root=None):
     require(type(data["schemaVersion"]) is int and data["schemaVersion"] in (1, 2), "Unsupported results schema")
     conf, base = data["configuration"], data["baselineConfiguration"]
-    require(conf["schemaVersion"] == 1 and conf["method"] in ("gp", "idw"), "Unsupported configuration")
+    require(type(conf["schemaVersion"]) is int and conf["schemaVersion"] == 1 and conf["method"] in ("gp", "idw"),
+            "Unsupported configuration")
+    require(type(conf["seed"]) is int and 0 <= conf["seed"] <= 0xffffffff, "Invalid configuration seed")
     require({k:v for k,v in conf.items() if k != "failure"} == {k:v for k,v in base.items() if k != "failure"},
             "Baseline and degraded configurations disagree")
     require(base["failure"] == {
@@ -89,7 +95,8 @@ def verify(data, dataset_root=None):
     provenance = data["provenance"]
     require(provenance["evidenceType"] == "synthetic_sensor_experiment", "Unexpected evidence type")
     for key in ("modelVersion", "datasetVersion", "seed"):
-        require(provenance[key] == conf[key], "Provenance mismatch: " + key)
+        require(type(provenance[key]) is type(conf[key]) and provenance[key] == conf[key],
+                "Provenance mismatch: " + key)
     checked = []
     if data["schemaVersion"] == 2:
         rev = provenance["applicationRevision"]
@@ -105,6 +112,15 @@ def verify(data, dataset_root=None):
             if dataset_root:
                 actual = hashlib.sha256((dataset_root / name).read_bytes()).hexdigest()
                 require(digest == actual, "Dataset digest mismatch: " + name)
+                checked.append(name)
+        if dataset_root:
+            manifest = json.loads((dataset_root / "provenance.json").read_bytes())
+            source = manifest["exports"]
+            for name in DATA_PAYLOADS:
+                payload = (dataset_root / name).read_bytes()
+                require(source[name]["bytes"] == len(payload) and
+                        source[name]["sha256"] == hashlib.sha256(payload).hexdigest(),
+                        "Dataset payload mismatch: " + name)
                 checked.append(name)
     elif dataset_root:
         raise ValueError("Schema 1 has no full input digests. Run without --data to verify its metrics.")
