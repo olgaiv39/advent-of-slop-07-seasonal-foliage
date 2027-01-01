@@ -21,11 +21,21 @@ export function html(value:unknown) {
   return String(value??'').replace(/[&<>"']/g,v=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[v]!));
 }
 
-export function evidence(title:string,configuration:Configuration,result:Comparison,studies:Studies={}) {
-  return {schemaVersion:1,title,configuration,baselineConfiguration:{...configuration,failure:clearFailure()},provenance:{
+export type ExportIdentity = {
+  applicationRevision: string | null;
+  manifestSha256: string;
+  coefficientsSha256: string;
+};
+
+export function evidence(title:string,configuration:Configuration,result:Comparison,studies:Studies={},identity?:ExportIdentity) {
+  const ref = identity?.applicationRevision ?? 'main';
+  return {schemaVersion:2,title,configuration,baselineConfiguration:{...configuration,failure:clearFailure()},provenance:{
     studyArea:'Jonkershoek, Western Cape, South Africa',period:'2021–2025',modelVersion:configuration.modelVersion,
     datasetVersion:configuration.datasetVersion,seed:configuration.seed,
-    manifest:'https://github.com/olgaiv39/advent-of-slop-07-seasonal-foliage/blob/main/public/data/provenance.json',
+    applicationRevision:identity?.applicationRevision ?? null,
+    manifestSha256:identity?.manifestSha256 ?? null,
+    coefficientsSha256:identity?.coefficientsSha256 ?? null,
+    manifest:`https://github.com/olgaiv39/advent-of-slop-07-seasonal-foliage/blob/${ref}/public/data/provenance.json`,
     inputs:['ERA5 precipitation and wind','ERA5-Land meteorology and shallow soil water','CHIRPS comparison precipitation',
       'Sentinel-2 NDVI and NDMI','Copernicus DEM GLO-30','ESA WorldCover'],
     evidenceType:'synthetic_sensor_experiment',
@@ -33,6 +43,10 @@ export function evidence(title:string,configuration:Configuration,result:Compari
     intervals:'GP latent mean ± 1.96 posterior standard deviations, without clipping interval bounds',
     baseline:'All installed sensors available with nominal synthetic measurement noise',
     failure:'Configured missing, stale or corrupted observations',missing:'Null indicates an unavailable prediction or metric.'},
+    reproduction:{
+      metricsVerifier:'python3 pipeline/verify_research_export.py jonkershoek-results.json',
+      datasetFiles:['public/data/provenance.json','public/data/model/coefficients.json'],
+    },
     result,studies,limitations};
 }
 

@@ -82,6 +82,10 @@ async function waitText(page,id,query) {
       const config=JSON.parse(await download(p,'research-config-export','jonkershoek-experiment.json'));
       const json=JSON.parse(await download(p,'research-json','jonkershoek-results.json'));
       assert.deepEqual(config,json.configuration);
+      assert.equal(json.schemaVersion,2);
+      assert.match(json.provenance.manifestSha256,/^[a-f0-9]{64}$/);
+      assert.match(json.provenance.coefficientsSha256,/^[a-f0-9]{64}$/);
+      if (process.env.FOREST_EXPECTED_REVISION) assert.equal(json.provenance.applicationRevision,process.env.FOREST_EXPECTED_REVISION);
       assert(json.result.baseline.metrics.active>json.result.degraded.metrics.active);
       assert.equal(json.result.baseline.metrics.evaluated,json.result.degraded.metrics.evaluated);
       assert.match(await download(p,'research-csv','jonkershoek-results.csv'),/cluster dropout/);
@@ -92,6 +96,25 @@ async function waitText(page,id,query) {
       await waitText(p,'research-status','unsupported schema');
       await p.locator('#research-file').setInputFiles({name:'trial.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(config))});
       await waitText(p,'research-status','unsaved draft');
+      await p.evaluate(()=>{
+        const original=File.prototype.text;
+        File.prototype.text=function(){
+          if(this.name!=='earlier.json')return original.call(this);
+          return new Promise(resolve=>{window.finishEarlierImport=()=>resolve(original.call(this));});
+        };
+      });
+      const load=(name,value)=>p.locator('#research-file').setInputFiles({
+        name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value)),
+      });
+      await load('earlier.json',{...config,seed:42});
+      await p.waitForFunction(()=>typeof window.finishEarlierImport==='function');
+      const legacyExport={...json,schemaVersion:1,configuration:{...config,seed:73}};
+      await load('newer.json',legacyExport);
+      await p.waitForFunction(()=>document.querySelector('#r-seed').value==='73');
+      await p.evaluate(async()=>{await window.finishEarlierImport();});
+      assert.equal(await p.locator('#r-seed').inputValue(),'73');
+      await load('trial.json',config);
+      await p.waitForFunction(seed=>document.querySelector('#r-seed').value===String(seed),config.seed);
       assert.equal(await p.evaluate(()=>localStorage.getItem('jonkershoek-field-notes-v1')),legacy);
       assert.equal(await p.evaluate(()=>localStorage.getItem('jonkershoek-research-notebook-v1')),null);
       await click(p,'research-tab-notebook');

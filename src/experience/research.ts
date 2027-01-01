@@ -7,10 +7,12 @@ import { budgets, clearFailure, configuration, coordinate, experimentFragment, f
 import type { Comparison, Configuration, Failure, Layer, Plan, Region, Selection } from '../model/research.js';
 import { budgetChart, evidence, experimentCsv, html, mapSvg, metric, metricsTable, notebookKey, notebookText,
   planNames, readNotebook, reportHtml } from '../model/research-export.js';
-import type { Entry } from '../model/research-export.js';
+import type { Entry, ExportIdentity } from '../model/research-export.js';
 import { guidedSelection, guides } from '../model/research-analysis.js';
 import type { BudgetStudy, CalibrationStudy, GuideId, SensitivityStudy, Studies, StudyKind } from '../model/research-analysis.js';
 import { layerInfo, layerValues, methods, scenarioNames } from './copy.js';
+
+declare const __FOREST_EXPORT_IDENTITY__: ExportIdentity;
 
 const tabs={reliability:'Reliability',budget:'Budgets',calibration:'Uncertainty',sensitivity:'Sensitivity',notebook:'Notebook'} as const;
 type Tab=keyof typeof tabs;
@@ -173,6 +175,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   let worker:Worker|null=null, running:StudyKind|null=null, queued=0, compareSnapshot:string|null=null;
   const cache=new Map<string,BudgetStudy|CalibrationStudy|SensitivityStudy>();
   let notebook:Entry[]=[];
+  let importGeneration=0;
   try {
     const stored=readNotebook(localStorage.getItem(notebookKey),sim);
     notebook=stored.entries;historyWarning=stored.warning;
@@ -305,10 +308,12 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   }
 
   function apply(next:Configuration,updateFields=true) {
+    const nextResult=runExperiment(sim,settings,next);
+    importGeneration++;
     window.clearTimeout(queued);queued=0;cancel();
     active=next;
     if(next.method!=='gp')spread=false;
-    result=runExperiment(sim,settings,active);
+    result=nextResult;
     el('research-share-address').hidden=true;
     studies={};
     for(const k of studyKinds)paintStudy(k);
@@ -421,21 +426,26 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   field('research-file').addEventListener('change',async()=>{
     const input=field('research-file'),file=input.files?.[0];
     if(!file)return;
+    const generation=++importGeneration;
+    input.value='';
     try {
       if(file.size>3000000)throw new Error('Choose a configuration or results JSON under 3 MB.');
-      const raw:unknown=JSON.parse(await file.text());
+      const text=await file.text();
+      if(generation!==importGeneration)return;
+      const raw:unknown=JSON.parse(text);
       const conf=raw&&typeof raw==='object'&&'configuration' in raw?raw.configuration:raw;
       const parsed=validateConfiguration(conf,sim);
       guide=null;id=null;title='Imported experiment';original=parsed;
       apply(parsed);status('Configuration imported as an unsaved draft.');
-    } catch(error){status(error instanceof Error?error.message:'Could not import an experiment.');}
-    finally{input.value='';}
+    } catch(error){
+      if(generation===importGeneration)status(error instanceof Error?error.message:'Could not import an experiment.');
+    }
   });
   on('research-csv',()=>{
     flushFailures();download('jonkershoek-results.csv',experimentCsv(titleNow(),active,result,sim.grid),'text/csv;charset=utf-8');
   });
   on('research-json',()=>{
-    flushFailures();download('jonkershoek-results.json',JSON.stringify(evidence(titleNow(),active,result,studies),null,2),'application/json');
+    flushFailures();download('jonkershoek-results.json',JSON.stringify(evidence(titleNow(),active,result,studies,__FOREST_EXPORT_IDENTITY__),null,2),'application/json');
   });
   on('research-report',()=>{
     flushFailures();download('jonkershoek-report.html',reportHtml(titleNow(),active,result,sim.grid,studies,baseUrl()),'text/html;charset=utf-8');
@@ -501,7 +511,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     el('research-history-compare').innerHTML=`<p class="note">${html(a.title)} · ${da.date} · seed ${da.seed}<br>${html(b.title)} · ${db.date} · seed ${db.seed}</p>
        <p class="note">${comparable?'Matched synthetic target and evaluation cells.':'Different dates, seeds, scenarios or evaluation cells. Treat these summaries as descriptive.'}</p>
        ${metricsTable(one.degraded,two.degraded,[a.title,b.title])}`;
-    compareSnapshot=JSON.stringify({schemaVersion:1,comparable,experiments:[evidence(a.title,da,one),evidence(b.title,db,two)]},null,2);
+    compareSnapshot=JSON.stringify({schemaVersion:1,comparable,experiments:[evidence(a.title,da,one,{},__FOREST_EXPORT_IDENTITY__),evidence(b.title,db,two,{},__FOREST_EXPORT_IDENTITY__)]},null,2);
     el<HTMLButtonElement>('research-export-comparison').disabled=false;
   });
   on('research-export-comparison',()=>{if(compareSnapshot)download('jonkershoek-notebook-comparison.json',compareSnapshot,'application/json');});
@@ -553,6 +563,6 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
         el('research-title').scrollIntoView({block:'start',behavior:'instant'});
       }
     },
-    close(){if(initialized){flushFailures();cancel();refreshRuns();}}
+    close(){importGeneration++;if(initialized){flushFailures();cancel();refreshRuns();}}
   };
 }
