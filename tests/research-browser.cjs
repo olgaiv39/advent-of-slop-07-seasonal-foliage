@@ -100,7 +100,10 @@ async function waitText(page,id,query) {
         const original=File.prototype.text;
         File.prototype.text=function(){
           if(this.name!=='earlier.json')return original.call(this);
-          return new Promise(resolve=>{window.finishEarlierImport=()=>resolve(original.call(this));});
+          return new Promise(resolve=>{window.finishEarlierImport=async()=>{
+            resolve(await original.call(this));
+            await Promise.resolve();
+          };});
         };
       });
       const load=(name,value)=>p.locator('#research-file').setInputFiles({
