@@ -130,6 +130,14 @@ async function matrix(browser,base,width,height,only){
     assert.equal(dialogLog.length,d+1);assert.equal(requests.length,n);
     checks.push({name:'Back and Forward after rejection',dialogs:0,documentRequests:0});
 
+    const directN=requests.length,directD=dialogLog.length;
+    const dismissDirect=dialogAction(false);
+    await p.goto(base+legacy,{waitUntil:'commit'});
+    await dismissDirect;await turn(p);
+    assert.deepEqual(await inspect(p),before);assert.deepEqual(await recovery(p),beforeDraft);
+    assert.equal(requests.length,directN);assert.equal(dialogLog.length-directD,1);
+    checks.push({name:'cancel direct same-document shared URL',dialogs:1,documentRequests:0,restored:before.href});
+
     // A held alternate manifest forces an obsolete link to finish after a newer history target.
     let release,seen;
     const caught=new Promise(resolve=>{seen=resolve;});
@@ -139,7 +147,7 @@ async function matrix(browser,base,width,height,only){
     await hash(p,'#timeline');await p.waitForFunction(()=>location.hash==='#timeline');await turn(p);
     const received=p.waitForResponse(r=>r.url().endsWith('/data/model/coefficients.json'));
     release();await received;await turn(p);
-    assert.equal(new URL((await inspect(p)).href).hash,'#timeline');assert.equal(requests.length,n);assert.equal(dialogLog.length,d+1);
+    assert.equal(new URL((await inspect(p)).href).hash,'#timeline');assert.equal(requests.length,n);assert.equal(dialogLog.length,d+2);
     assert.deepEqual(await recovery(p),beforeDraft);await p.unroute('**/data/provenance.json');
     checks.push({name:'superseded cross-dataset validation',dialogs:0,documentRequests:0});
 

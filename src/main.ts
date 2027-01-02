@@ -178,8 +178,8 @@ async function checkResearchLink() {
       return;
     }
     if(target!==dataset){
-      pendingResearchLink=undefined;
       location.replace(datasetUrl(url,target,hash));
+      acceptedResearchUrl=url.href;
       return;
     }
     if(await openResearch({fragment:hash,configuration},applicable)&&applicable())acceptedResearchUrl=url.href;
