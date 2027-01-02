@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { runClipboardCases } = require('./research-clipboard-cases.cjs');
 const { runNotebookCases } = require('./notebook-browser.cjs');
+const { runNavigationCases } = require('./notebook-navigation-cases.cjs');
 const { chromium } = require(process.env.FOREST_PLAYWRIGHT || 'playwright');
 
 const url = process.argv[2] || 'http://127.0.0.1:4173/advent-of-slop-07-seasonal-foliage/';
@@ -202,5 +203,7 @@ async function waitText(page,id,query) {
     console.log('Research guides, zero-sensor behavior, workers, downloads, import, sharing and notebook passed in Chromium across all five layouts.');
     const notebookChecks=await runNotebookCases(browser,url,artifact?'qa-output/notebook':undefined);
     console.log(`Notebook cases passed across ${notebookChecks.length} native viewport sizes and both data versions.`);
+    const navigation=await runNavigationCases(browser,url,{viewports:[[1440,900]]});
+    console.log(`${navigation[0].checks.length} shared-link navigation controls passed in Chromium.`);
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

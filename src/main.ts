@@ -13,7 +13,7 @@ import type { Relief } from './experience/terrain.js';
 import { benchmarkLegend, drawBenchmark, historyChart } from './experience/charts.js';
 import type { Benchmark, History } from './experience/charts.js';
 import { icon } from './experience/icons.js';
-import type { mountResearch } from './experience/research.js';
+import type { mountResearch, SharedExperiment } from './experience/research.js';
 import {datasetUrl, experimentDataset, extendedDataset, knownDataset, loadVerifiedDataset, locationDataset} from './model/datasets.js';
 
 const byId=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
@@ -62,6 +62,10 @@ function select(id:string,text:string|number){byId<HTMLSelectElement>(id).value=
 function pressed(id:string,on:boolean){byId(id).setAttribute('aria-pressed',String(on));}
 function announce(message:string){status.textContent=message;}
 let research:ReturnType<typeof mountResearch>|undefined, researchRequest=0;
+const initialResearchUrl=new URL(location.href);
+if(initialResearchUrl.hash==='#experiments'||initialResearchUrl.hash.startsWith('#experiment='))initialResearchUrl.hash='';
+let acceptedResearchUrl=initialResearchUrl.href;
+let pendingResearchLink:URL|undefined;
 let mode:Mode='observe',playing=!motion.matches&&!resumed,quiet=false,sound=false;
 let lens:number|null=null,sync=false,sensorViewUncertainty=false;
 let moving=false,moveFrom:number|null=null, strategy:'manual'|Strategy='manual',competing:''|Strategy='';
@@ -91,8 +95,18 @@ function setMode(next:Mode){
   window.scrollTo({top:0,behavior:'instant'});
   render();
 }
-function closeResearch(focus:boolean) {
+function restoreResearchUrl() {
+  // Replace the rejected history entry without creating another navigation event.
+  history.replaceState(history.state,'',acceptedResearchUrl);
+}
+function cancelResearchLink(restore=true) {
+  const pending=pendingResearchLink;
+  pendingResearchLink=undefined;
+  if(restore&&pending?.href===location.href)restoreResearchUrl();
+}
+function closeResearch(focus:boolean,restoreLink=true) {
   researchRequest++;
+  cancelResearchLink(restoreLink);
   if(!app.hasAttribute('data-research'))return;
   research?.close();
   app.removeAttribute('data-research');
@@ -100,55 +114,95 @@ function closeResearch(focus:boolean) {
   byId('placement-workspace').hidden=false;
   byId('explore-experiments').hidden=false;
   if(focus) {
-    if(location.hash==='#experiments'||location.hash.startsWith('#experiment='))
-      history.replaceState(null,'',location.pathname+location.search);
+    if(location.hash==='#experiments'||location.hash.startsWith('#experiment=')){
+      history.replaceState(history.state,'',location.pathname+location.search);
+      acceptedResearchUrl=location.href;
+    }
     byId('explore-experiments').focus();
   }
 }
-async function openResearch(fragment='') {
-  if(!ready)return;
+async function openResearch(shared?:SharedExperiment,applicable=()=>true) {
+  if(!ready)return false;
   const request=++researchRequest;
   try {
-    const {mountResearch}=await import('./experience/research.js');
-    if(request!==researchRequest)return;
     const root=byId('research-workspace');
-    research??=mountResearch(root,simulation,input.assets,input.coefficients,()=>({
-      date:state.date,scenario:state.scenario,layer:state.layer,budget:state.budget,
-      placement:state.sensors.length?strategy:'distributed',method:state.method,seed,
-      cells:state.sensors.length?state.sensors:undefined,
-    }),()=>closeResearch(true));
+    if(!research){
+      const {mountResearch}=await import('./experience/research.js');
+      if(request!==researchRequest||!applicable())return false;
+      research??=mountResearch(root,simulation,input.assets,input.coefficients,()=>({
+        date:state.date,scenario:state.scenario,layer:state.layer,budget:state.budget,
+        placement:state.sensors.length?strategy:'distributed',method:state.method,seed,
+        cells:state.sensors.length?state.sensors:undefined,
+      }),()=>closeResearch(true));
+    }
+    if(!applicable())return false;
     if(mode!=='sensors')setMode('sensors');
     app.dataset.research='true';
     byId('placement-workspace').hidden=true;
     byId('explore-experiments').hidden=true;
     root.hidden=false;
-    research.open(fragment);
+    research.open(shared);
+    return true;
   } catch(error) {
     closeResearch(false);
     announce(error instanceof Error?error.message:'Experiment workspace could not be opened.');
+    return false;
   }
 }
-function checkResearchLink() {
-  const hash=location.hash;
-  if(hash==='#experiments'||hash.startsWith('#experiment=')){
-    try {
-      const target=experimentDataset(hash);
-      if(target&&target!==dataset){location.replace(datasetUrl(new URL(location.href),target,hash));return;}
-      void openResearch(hash);
-    } catch(error){announce(error instanceof Error?error.message:'Invalid experiment link.');}
+async function checkResearchLink() {
+  if(!ready)return;
+  const url=new URL(location.href),hash=url.hash;
+  if(pendingResearchLink?.href===url.href)return;
+  pendingResearchLink=undefined;
+  if(url.href===acceptedResearchUrl)return;
+  if(!hash.startsWith('#experiment=')){
+    acceptedResearchUrl=url.href;
+    if(hash==='#experiments')void openResearch(undefined,()=>location.href===url.href);
+    return;
+  }
+  pendingResearchLink=url;
+  const applicable=()=>pendingResearchLink===url&&location.href===url.href;
+  try {
+    const target=experimentDataset(hash)!;
+    const {fromFragment}=await import('./model/research.js');
+    if(!applicable())return;
+    let targetSimulation=simulation;
+    if(target!==dataset){
+      const data=await loadVerifiedDataset(target,new URL(document.baseURI));
+      if(!applicable())return;
+      targetSimulation=createSimulation(data.assets,data.coefficients);
+    }
+    const configuration=fromFragment(hash.split('&',1)[0]!,targetSimulation);
+    if(research&&!research.canLeave()){
+      restoreResearchUrl();
+      return;
+    }
+    if(target!==dataset){
+      pendingResearchLink=undefined;
+      location.replace(datasetUrl(url,target,hash));
+      return;
+    }
+    if(await openResearch({fragment:hash,configuration},applicable)&&applicable())acceptedResearchUrl=url.href;
+  } catch(error){
+    if(!applicable())return;
+    restoreResearchUrl();
+    announce(error instanceof Error?error.message:'Invalid experiment link.');
+  } finally {
+    if(pendingResearchLink===url)pendingResearchLink=undefined;
   }
 }
-window.addEventListener('hashchange',checkResearchLink);
-button('explore-experiments',()=>void openResearch());
+window.addEventListener('hashchange',()=>void checkResearchLink());
+button('explore-experiments',()=>{cancelResearchLink();void openResearch();});
 change('dataset-select',id=>{
   const target=knownDataset(id);
   if(target&&target!==dataset){
+    cancelResearchLink();
     if(research&&!research.canLeave()){select('dataset-select',dataset.id);return;}
     closeResearch(false);
     location.assign(datasetUrl(new URL(location.href),target));
   }
 });
-window.addEventListener('pagehide',()=>closeResearch(false));
+window.addEventListener('pagehide',()=>closeResearch(false,false));
 
 function setPlaying(on:boolean) {
   playing=on;carry=0;lastTick=performance.now();renderTimeline();
@@ -668,7 +722,7 @@ async function startExperience() {
     ready=true;app.dataset.ready='true';
     announce('The landscape is ready.');
     render();
-    checkResearchLink();
+    void checkResearchLink();
   } catch(error) {
     console.error(error);
     const problem=document.createElement('p');

@@ -5,7 +5,7 @@ import './research.css';
 import type { Coefficients, EnvironmentalAssets, ScenarioId } from '../model/data.js';
 import type { Simulation } from '../model/moisture.js';
 import type { Method, SensorBudget } from '../model/sensors.js';
-import { budgets, clearFailure, configuration, coordinate, experimentFragment, fromFragment, layers, plans, regions,
+import { budgets, clearFailure, configuration, coordinate, experimentFragment, layers, plans, regions,
   runExperiment, validateConfiguration } from '../model/research.js';
 import type { Comparison, Configuration, Failure, Layer, Plan, Region, Selection } from '../model/research.js';
 import { budgetChart, evidence, experimentCsv, html, mapSvg, metric, metricsTable, notebookKey,
@@ -165,6 +165,8 @@ function markup(start:string,end:string) {
     </div></details>
   </section>`;
 }
+
+export type SharedExperiment={fragment:string;configuration:Configuration};
 
 export function mountResearch(root:HTMLElement,sim:Simulation,assets:EnvironmentalAssets,coefficients:Coefficients,
   legacy:()=>Selection,exit:()=>void) {
@@ -570,7 +572,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     el<HTMLButtonElement>('research-export-comparison').disabled=!compareSnapshot;
   }
   function canLeave() {
-    return !pendingDraft||window.confirm('Leave the unsaved notebook change in this tab? Use Notebook recovery to export it before changing datasets.');
+    return !pendingDraft||window.confirm('Opening another experiment or changing datasets may discard your unsaved notebook draft. Choose Cancel to keep it and use Notebook recovery to export it.');
   }
   function prepareWrite(addition=false) {
     if(!reviewed)throw new Error('Storage is unavailable or has not been reviewed. Retry storage before saving.');
@@ -687,7 +689,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   on('research-back',()=>{cancel();exit();});
 
   return {
-    open(fragment='') {
+    open(shared?:SharedExperiment) {
       if(!initialized) {
         const base=legacy();
         initial=configuration(sim,settings,base);
@@ -695,29 +697,25 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
         changeTab('reliability');paintNotebook();
         initialized=true;
       }
-      if(fragment.startsWith('#experiment=')) {
-        try {
-          const [code,...parts]=fragment.split('&');
-          const config=fromFragment(code!,sim);
-          const extras=new URLSearchParams(parts.join('&'));
-          const g=guides.find(item=>item.id===extras.get('guide'));
-          const targetTab=extras.get('view');
-          const saved=extras.get('saved'),duplicate=extras.get('duplicate');
+      if(shared) {
+        const [code,...parts]=shared.fragment.split('&');
+        const extras=new URLSearchParams(parts.join('&'));
+        const g=guides.find(item=>item.id===extras.get('guide'));
+        const targetTab=extras.get('view');
+        const saved=extras.get('saved'),duplicate=extras.get('duplicate');
         const entry=notebook.find(note=>note.id===(saved??duplicate)&&experimentFragment(note.configuration)===code);
         guide=g?.id??null;id=entry&&saved?entry.id:null;
         title=entry?(duplicate?entry.title.slice(0,72)+' (copy)':entry.title):g?.name??(extras.get('source')==='import'?'Imported experiment':'Shared experiment');
-        original=config;
-          replaceDraft(config);
-          el<HTMLDetailsElement>('research-failure').open=guide==='silence'&&matchMedia('(min-width: 781px)').matches;
-          const next=targetTab&&Object.hasOwn(tabs,targetTab)?targetTab as Tab:'reliability';
-          changeTab(next);
-          status(id?'Saved experiment opened.':extras.get('source')==='import'?'Configuration imported as an unsaved draft.':'Shared configuration loaded as an unsaved draft.');
-          if(next==='budget'||next==='calibration'||next==='sensitivity')run(next);
-        } catch(error){apply(active);status(error instanceof Error?error.message:'Invalid link.');}
-      } else if(!result) {
-        apply(active);
-      }
-      if(!fragment) {
+        original=shared.configuration;
+        replaceDraft(original);
+        if(pendingDraft){pendingDraft=undefined;recoverStorage();paintNotebook();}
+        el<HTMLDetailsElement>('research-failure').open=guide==='silence'&&matchMedia('(min-width: 781px)').matches;
+        const next=targetTab&&Object.hasOwn(tabs,targetTab)?targetTab as Tab:'reliability';
+        changeTab(next);
+        status(id?'Saved experiment opened.':extras.get('source')==='import'?'Configuration imported as an unsaved draft.':'Shared configuration loaded as an unsaved draft.');
+        if(next==='budget'||next==='calibration'||next==='sensitivity')run(next);
+      } else {
+        if(!result)apply(active);
         el('research-title').focus({preventScroll:true});
         el('research-title').scrollIntoView({block:'start',behavior:'instant'});
       }
