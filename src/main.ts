@@ -203,6 +203,8 @@ change('dataset-select',id=>{
   }
 });
 window.addEventListener('pagehide',()=>closeResearch(false,false));
+// The live dataset owns this control even when Chromium restores saved form values.
+window.addEventListener('pageshow',()=>requestAnimationFrame(()=>select('dataset-select',dataset.id)));
 
 function setPlaying(on:boolean) {
   playing=on;carry=0;lastTick=performance.now();renderTimeline();

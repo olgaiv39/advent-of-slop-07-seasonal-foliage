@@ -159,7 +159,7 @@ export function layout(dataset:Dataset) {
           <button id="postcard" class="subtle">${icon('download')} ${copy.postcard}</button>
           <details id="settings"><summary>Settings</summary>
             <div class="setting-panel">
-              <label class="picker" for="dataset-select">Environmental record<select id="dataset-select">${datasets.map(item=>`<option value="${item.id}"${item===dataset?' selected':''}>${item.label}</option>`).join('')}</select></label>
+              <label class="picker" for="dataset-select">Environmental record<select id="dataset-select" autocomplete="off">${datasets.map(item=>`<option value="${item.id}"${item===dataset?' selected':''}>${item.label}</option>`).join('')}</select></label>
               <button type="button" class="chip" id="sound" aria-pressed="false">${copy.sound} off</button>
               <label class="picker">Volume<input type="range" id="volume" min="0" max="100" step="5" value="30"></label>
               <label class="check"><input type="checkbox" id="low-effects"> ${copy.reduced}</label>

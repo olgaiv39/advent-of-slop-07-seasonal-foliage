@@ -185,7 +185,7 @@ async function matrix(browser,base,width,height,only){
     checks.push({name:'clean same-dataset link',dialogs:0,documentRequests:0});
 
     await failNextSave(p,'Legacy draft before switch');
-    const acceptedN=requests.length,acceptedD=dialogLog.length;
+    const acceptedN=requests.length,acceptedD=dialogLog.length,returnUrl=p.url();
     const acceptCross=dialogAction(true);
     // Direct navigation to a genuine shared URL with this page's query preserved is same-document.
     await p.goto(new URL(p.url()).origin+new URL(p.url()).pathname+new URL(p.url()).search+extended,{waitUntil:'commit'});
@@ -193,7 +193,10 @@ async function matrix(browser,base,width,height,only){
     assert.equal(requests.length-acceptedN,1);assert.equal(dialogLog.length-acceptedD,1);
     assert.equal(await raw(p),written);
     checks.push({name:'confirm cross-dataset shared URL',dialogs:1,documentRequests:1});
-    await p.goBack();await p.locator('#app[data-ready=true]').waitFor();assert.equal((await inspect(p)).dataset,LEGACY);
+    await p.goBack();await p.waitForFunction(id=>document.querySelector('#app[data-ready=true]')&&
+      document.querySelector('#dataset-select')?.value===id,LEGACY);
+    assert.equal(p.url(),returnUrl);
+    assert.equal((await recovery(p)).draft.configuration.datasetVersion,LEGACY);
     await p.goForward();await waitExperiment(p,EXTENDED,'2026-11-30');
     assert.equal(dialogLog.length-acceptedD,1);assert.equal(await raw(p),written);
     checks.push({name:'Back and Forward after confirmed switch',dialogs:0});
