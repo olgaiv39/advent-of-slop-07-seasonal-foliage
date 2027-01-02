@@ -13,10 +13,10 @@ const text = (page,id) => page.locator('#'+id).textContent();
 async function shot(page, name) {
   if (artifact) await page.screenshot({path:'qa-output/'+name+'.jpg',type:'jpeg',quality:84,fullPage:true,animations:'disabled'});
 }
-async function download(page,id,expected) {
+async function download(page,id,expected,captureName=expected) {
   const [file]=await Promise.all([page.waitForEvent('download'),click(page,id)]);
   assert.equal(file.suggestedFilename(),expected);
-  if(artifact)await file.saveAs('qa-output/'+expected);
+  if(artifact)await file.saveAs('qa-output/'+captureName);
   return fs.readFile(await file.path(),'utf8');
 }
 async function waitText(page,id,query) {
@@ -118,6 +118,32 @@ async function waitText(page,id,query) {
       assert.equal(await p.locator('#r-seed').inputValue(),'73');
       await load('trial.json',config);
       await p.waitForFunction(seed=>document.querySelector('#r-seed').value===String(seed),config.seed);
+      await p.evaluate(()=>{
+        delete window.finishEarlierImport;
+        const set=window.setTimeout, clear=window.clearTimeout;
+        let failure;
+        window.setTimeout=function(callback,delay,...args){
+          if(delay!==160)return set.call(this,callback,delay,...args);
+          failure=()=>callback(...args);
+          return -1;
+        };
+        window.clearTimeout=function(id){if(id===-1)failure=undefined;else clear.call(this,id);};
+        window.finishFailureEdit=()=>{failure();window.setTimeout=set;window.clearTimeout=clear;};
+      });
+      await load('earlier.json',{...config,seed:42});
+      await p.waitForFunction(()=>typeof window.finishEarlierImport==='function');
+      if(await p.locator('#research-failure').getAttribute('open')===null)await p.locator('#research-failure summary').click();
+      await p.locator('#r-dropout').fill('73');
+      await p.evaluate(async()=>{await window.finishEarlierImport();});
+      assert.equal(await p.locator('#r-dropout').inputValue(),'73');
+      assert.equal(await p.locator('#r-seed').inputValue(),String(config.seed));
+      await p.evaluate(()=>window.finishFailureEdit());
+      const afterRace=JSON.parse(await download(p,'research-json','jonkershoek-results.json','jonkershoek-after-import-race.json'));
+      assert.equal(afterRace.configuration.seed,config.seed);
+      assert.equal(afterRace.configuration.failure.dropout,.73);
+      assert.deepEqual(afterRace.result.withheld,config.withheld);
+      await load('trial.json',config);
+      await waitText(p,'research-status','unsaved draft');
       assert.equal(await p.evaluate(()=>localStorage.getItem('jonkershoek-field-notes-v1')),legacy);
       assert.equal(await p.evaluate(()=>localStorage.getItem('jonkershoek-research-notebook-v1')),null);
       await click(p,'research-tab-notebook');

@@ -175,7 +175,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   let worker:Worker|null=null, running:StudyKind|null=null, queued=0, compareSnapshot:string|null=null;
   const cache=new Map<string,BudgetStudy|CalibrationStudy|SensitivityStudy>();
   let notebook:Entry[]=[];
-  let importGeneration=0;
+  let importGeneration=0, pendingImport=false;
   try {
     const stored=readNotebook(localStorage.getItem(notebookKey),sim);
     notebook=stored.entries;historyWarning=stored.warning;
@@ -309,7 +309,6 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
 
   function apply(next:Configuration,updateFields=true) {
     const nextResult=runExperiment(sim,settings,next);
-    importGeneration++;
     window.clearTimeout(queued);queued=0;cancel();
     active=next;
     if(next.method!=='gp')spread=false;
@@ -321,9 +320,16 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     if(updateFields)syncFields();
     comparison();refreshRuns();
   }
+  function invalidateImport() {
+    importGeneration++;pendingImport=false;
+  }
+  function replaceDraft(next:Configuration) {
+    apply(next);invalidateImport();
+  }
   function run(kind:StudyKind) {
     flushFailures();cancel();
     if(kind==='calibration'&&active.method!=='gp'){status('Select Gaussian process to calculate interval coverage.');return;}
+    invalidateImport();
     const key=kind+experimentFragment(active),stored=cache.get(key);
     const save=(data:BudgetStudy|CalibrationStudy|SensitivityStudy)=>{
       if(cache.size>=8)cache.delete(cache.keys().next().value!);
@@ -360,49 +366,71 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     return ids.map(Number);
   }
   el('r-placement').addEventListener('change',()=>{field('r-cells').disabled=value('r-placement')!=='manual';});
-  el<HTMLFormElement>('research-config-form').addEventListener('submit',e=>{
+  const configForm=el<HTMLFormElement>('research-config-form');
+  function readDraft() {
+    const placement=value('r-placement') as Plan|'manual',date=value('r-date'),scenario=value('r-scenario') as ScenarioId;
+    const budget=Number(value('r-budget')) as SensorBudget,seed=number('r-seed');
+    const replan=placement!==active.placement||date!==active.date||scenario!==active.scenario||budget!==active.budget||seed!==active.seed;
+    const chosen=placement==='manual'?cells(value('r-cells')):replan?undefined:active.sensors.map(s=>s.cell);
+    const withheld=value('r-withheld').trim()?cells(value('r-withheld')):undefined;
+    const next=configuration(sim,settings,{date,scenario,layer:value('r-layer') as Layer,method:value('r-method') as Method,
+      budget,placement,seed,cells:chosen,withheld,failure:{...active.failure,offline:[]}});
+    next.failure.offline=active.failure.offline.filter(i=>next.sensors.some(s=>s.cell===i));
+    return next;
+  }
+  const draftFields=new Set(['r-date','r-scenario','r-budget','r-placement','r-method','r-seed','r-cells','r-withheld']);
+  configForm.addEventListener('input',e=>{
+    if(!pendingImport||!draftFields.has((e.target as HTMLElement).id))return;
+    try {
+      const next=readDraft();
+      if(JSON.stringify({...next,layer:active.layer})!==JSON.stringify(active))invalidateImport();
+    } catch { /* Leave an invalid draft editable without taking ownership from the file read. */ }
+  });
+  configForm.addEventListener('submit',e=>{
     e.preventDefault();
     flushFailures();
     try {
-      const placement=value('r-placement') as Plan|'manual',date=value('r-date'),scenario=value('r-scenario') as ScenarioId;
-      const budget=Number(value('r-budget')) as SensorBudget,seed=number('r-seed');
-      const replan=placement!==active.placement||date!==active.date||scenario!==active.scenario||budget!==active.budget||seed!==active.seed;
-      const chosen=placement==='manual'?cells(value('r-cells')):replan?undefined:active.sensors.map(s=>s.cell);
-      const withheld=value('r-withheld').trim()?cells(value('r-withheld')):undefined;
-      const next=configuration(sim,settings,{date,scenario,layer:value('r-layer') as Layer,method:value('r-method') as Method,
-        budget,placement,seed,cells:chosen,withheld,failure:{...active.failure,offline:[]}});
-      next.failure.offline=active.failure.offline.filter(i=>next.sensors.some(s=>s.cell===i));
-      apply(next);status('Configuration applied.');
+      replaceDraft(readDraft());status('Configuration applied.');
     } catch(error){status(error instanceof Error?error.message:'Could not apply configuration.');}
   });
 
   function flushFailures() {
-    if(queued) { window.clearTimeout(queued);applyFailures(); }
+    if(queued)applyFailures();
   }
-  function applyFailures() {
-    queued=0;
-    const checks=failIds.map(id=>field(id)).filter(control=>!control.validity.valid);
-    if(checks.length){status('Enter failure settings in the displayed ranges.');return;}
+  function readFailures() {
+    if(failIds.some(id=>!field(id).validity.valid))throw new Error('Enter failure settings in the displayed ranges.');
     const f:Failure={
       offline:[...root.querySelectorAll<HTMLInputElement>('[data-offline]:checked')].map(e=>Number(e.dataset.offline)),
       dropout:number('r-dropout')/100,clusterCell:number('r-cluster'),radiusKm:number('r-radius'),clusterLoss:number('r-cluster-loss')/100,
       region:value('r-region') as Region,delayDays:number('r-delay'),stalePolicy:value('r-stale') as Failure['stalePolicy'],
       noiseStd:number('r-noise'),bias:number('r-bias'),
     };
-    try {apply(validateConfiguration({...active,failure:f},sim),false);status('Failure settings applied.');}
+    return validateConfiguration({...active,failure:f},sim);
+  }
+  function claimFailureEdit() {
+    if(!pendingImport)return;
+    try {
+      if(JSON.stringify(readFailures().failure)!==JSON.stringify(active.failure))invalidateImport();
+    } catch { /* The debounce callback reports invalid settings without superseding an import. */ }
+  }
+  function applyFailures() {
+    window.clearTimeout(queued);queued=0;
+    try {apply(readFailures(),false);status('Failure settings applied.');}
     catch(error){status(error instanceof Error?error.message:'Invalid failure settings.');}
   }
   for(const id of failIds)el(id).addEventListener('input',()=>{
+    claimFailureEdit();
     window.clearTimeout(queued);queued=window.setTimeout(applyFailures,160);
   });
-  el('research-site-controls').addEventListener('change',applyFailures);
-  on('research-restore-sensors',()=>{apply({...active,failure:clearFailure()});status('All sensors restored.');});
+  el('research-site-controls').addEventListener('change',()=>{claimFailureEdit();applyFailures();});
+  on('research-restore-sensors',()=>{replaceDraft({...active,failure:clearFailure()});status('All sensors restored.');});
   on('research-reset',()=>{
     title='Jonkershoek sensor experiment';id=null;guide=null;
-    apply(initial);status('Experiment reset to the opening draft.');
+    replaceDraft(initial);status('Experiment reset to the opening draft.');
   });
-  on('research-restore',()=>{apply(original);status('Original configuration restored.');});
+  on('research-restore',()=>{replaceDraft(original);status('Original configuration restored.');});
   on('research-duplicate',()=>{
+    flushFailures();invalidateImport();
     title=(titleNow().slice(0,72)+' (copy)').slice(0,80);
     id=null;original=structuredClone(active);put('research-name',title);status('Duplicated as an unsaved draft.');
   });
@@ -427,6 +455,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     const input=field('research-file'),file=input.files?.[0];
     if(!file)return;
     const generation=++importGeneration;
+    pendingImport=true;
     input.value='';
     try {
       if(file.size>3000000)throw new Error('Choose a configuration or results JSON under 3 MB.');
@@ -436,9 +465,11 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
       const conf=raw&&typeof raw==='object'&&'configuration' in raw?raw.configuration:raw;
       const parsed=validateConfiguration(conf,sim);
       guide=null;id=null;title='Imported experiment';original=parsed;
-      apply(parsed);status('Configuration imported as an unsaved draft.');
+      replaceDraft(parsed);status('Configuration imported as an unsaved draft.');
     } catch(error){
       if(generation===importGeneration)status(error instanceof Error?error.message:'Could not import an experiment.');
+    } finally {
+      if(generation===importGeneration)pendingImport=false;
     }
   });
   on('research-csv',()=>{
@@ -474,6 +505,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     flushFailures();
     const edit=notebook.find(n=>n.id===id);
     if(!edit&&notebook.length>=40){status('Notebook is full. Export or delete a saved entry before adding another.');return;}
+    invalidateImport();
     title=titleNow();
     const entry:Entry={id:edit?.id??globalThis.crypto?.randomUUID?.()??('entry-'+Date.now()),
       title,created:edit?.created??new Date().toISOString(),configuration:structuredClone(active)};
@@ -491,7 +523,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     }
     id=button.dataset.note==='copy'?null:note.id;
     title=id?note.title:(note.title.slice(0,72)+' (copy)').slice(0,80);
-    guide=null;original=structuredClone(note.configuration);apply(original);
+    guide=null;original=structuredClone(note.configuration);replaceDraft(original);
     status(id?'Saved experiment opened.':'Duplicated as an unsaved draft.');
     changeTab('reliability',true);
   });
@@ -519,7 +551,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   function startGuide(idValue:GuideId) {
     const g=guides.find(item=>item.id===idValue)!;
     guide=idValue;id=null;title=g.name;
-    original=configuration(sim,settings,guidedSelection(idValue));apply(original);
+    original=configuration(sim,settings,guidedSelection(idValue));replaceDraft(original);
     const next=idValue==='budget'?'budget':idValue==='uncertainty'?'calibration':'reliability';
     el<HTMLDetailsElement>('research-failure').open=idValue==='silence'&&matchMedia('(min-width: 781px)').matches;
     changeTab(next);
@@ -546,7 +578,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
           const g=guides.find(item=>item.id===extras.get('guide'));
           const targetTab=extras.get('view');
           guide=g?.id??null;id=null;title=g?.name??'Shared experiment';original=config;
-          apply(config);
+          replaceDraft(config);
           el<HTMLDetailsElement>('research-failure').open=guide==='silence'&&matchMedia('(min-width: 781px)').matches;
           const next=targetTab&&Object.hasOwn(tabs,targetTab)?targetTab as Tab:'reliability';
           changeTab(next);
@@ -563,6 +595,6 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
         el('research-title').scrollIntoView({block:'start',behavior:'instant'});
       }
     },
-    close(){importGeneration++;if(initialized){flushFailures();cancel();refreshRuns();}}
+    close(){invalidateImport();if(initialized){flushFailures();cancel();refreshRuns();}}
   };
 }
