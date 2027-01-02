@@ -153,6 +153,15 @@ class EvidenceReplay(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r'result.degraded.std\[0\]'):
             replay(changed, self.data, self.model)
 
+    def test_rejects_status_only_observation_change(self):
+        changed = copy.deepcopy(self.examples['gp'])
+        rows = changed['result']['degraded']['observations']
+        index, reading = next((index, row) for index, row in enumerate(rows) if row['value'] is not None)
+        reading['status'] = 'active' if reading['status'] != 'active' else 'stale'
+        verify(changed, self.data)
+        with self.assertRaisesRegex(ValueError, rf'result\.degraded\.observations\[{index}\]\.status'):
+            replay(changed, self.data, self.model)
+
     def test_rejects_consistent_wrong_seed_model_and_dataset(self):
         for key, value, message in [('seed', 42, 'Replay numeric mismatch'),
                                     ('modelVersion', 'unknown', 'Model replay rejected'),
