@@ -1,3 +1,4 @@
+import {knownDataset,legacyDataset} from './datasets.js';
 import type { Grid } from './data.js';
 import type { Simulation } from './moisture.js';
 import { clearFailure, coordinate, experimentFragment, validateConfiguration } from './research.js';
@@ -21,11 +22,22 @@ export function html(value:unknown) {
   return String(value??'').replace(/[&<>"']/g,v=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[v]!));
 }
 
-export function evidence(title:string,configuration:Configuration,result:Comparison,studies:Studies={}) {
-  return {schemaVersion:1,title,configuration,baselineConfiguration:{...configuration,failure:clearFailure()},provenance:{
-    studyArea:'Jonkershoek, Western Cape, South Africa',period:'2021–2025',modelVersion:configuration.modelVersion,
+export type ExportIdentity = {
+  applicationRevision: string | null;
+  manifestSha256?: string;
+  coefficientsSha256?: string;
+};
+
+export function evidence(title:string,configuration:Configuration,result:Comparison,studies:Studies={},identity?:ExportIdentity) {
+  const dataset=knownDataset(configuration.datasetVersion)??legacyDataset;
+  const ref = identity?.applicationRevision ?? 'main';
+  return {schemaVersion:2,title,configuration,baselineConfiguration:{...configuration,failure:clearFailure()},provenance:{
+    studyArea:'Jonkershoek, Western Cape, South Africa',period:dataset.label,start:dataset.start,end:dataset.end,modelVersion:configuration.modelVersion,
     datasetVersion:configuration.datasetVersion,seed:configuration.seed,
-    manifest:'https://github.com/olgaiv39/advent-of-slop-07-seasonal-foliage/blob/main/public/data/provenance.json',
+    applicationRevision:identity?.applicationRevision ?? null,
+    manifestSha256:identity?.manifestSha256 ?? dataset.manifestSha256,
+    coefficientsSha256:identity?.coefficientsSha256 ?? dataset.coefficientsSha256,
+    manifest:`https://github.com/olgaiv39/advent-of-slop-07-seasonal-foliage/blob/${ref}/public/${dataset.path}/provenance.json`,
     inputs:['ERA5 precipitation and wind','ERA5-Land meteorology and shallow soil water','CHIRPS comparison precipitation',
       'Sentinel-2 NDVI and NDMI','Copernicus DEM GLO-30','ESA WorldCover'],
     evidenceType:'synthetic_sensor_experiment',
@@ -33,6 +45,10 @@ export function evidence(title:string,configuration:Configuration,result:Compari
     intervals:'GP latent mean ± 1.96 posterior standard deviations, without clipping interval bounds',
     baseline:'All installed sensors available with nominal synthetic measurement noise',
     failure:'Configured missing, stale or corrupted observations',missing:'Null indicates an unavailable prediction or metric.'},
+    reproduction:{
+      metricsVerifier:'python3 pipeline/verify_research_export.py jonkershoek-results.json',
+      datasetFiles:[`public/${dataset.path}/provenance.json`,`public/${dataset.path}/model/coefficients.json`],
+    },
     result,studies,limitations};
 }
 
@@ -44,7 +60,7 @@ function csvCell(value:unknown) {
   return '"'+safe.replaceAll('"','""')+'"';
 }
 
-export function experimentCsv(title:string,d:Configuration,data:Comparison,grid:Grid) {
+export function experimentCsv(title:string,d:Configuration,data:Comparison,grid:Grid,revision:string|null=null) {
   const rows:unknown[][]=[['experiment','arm','record','simulation_date','scenario','seed','cell_id','longitude_deg','latitude_deg',
     'status','observation_date','age_days','observation_proxy','reconstruction_proxy','residual_proxy','posterior_std_proxy',
     'metric','metric_value']];
@@ -64,7 +80,8 @@ export function experimentCsv(title:string,d:Configuration,data:Comparison,grid:
   }
   rows.push([title,'degraded','metric',d.date,d.scenario,d.seed,null,null,null,null,null,null,null,null,null,null,
     'relativeRmseDegradation',data.relativeDegradation]);
-  return rows.map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
+  const snapshot=knownDataset(d.datasetVersion)??legacyDataset;
+  return rows.map((r,i)=>[...r,...(i===0?['dataset_version','dataset_start','dataset_end','manifest_sha256','application_revision']:[snapshot.id,snapshot.start,snapshot.end,snapshot.manifestSha256,revision])].map(csvCell).join(',')).join('\r\n')+'\r\n';
 }
 
 export const palette = ['#e9eadb','#cfdec5','#a8c8b7','#80ada9','#528aa0','#346682','#24455e','#152f49'];
@@ -102,11 +119,13 @@ export function budgetChart(study:NonNullable<Studies['budget']>) {
     <figcaption class="research-legend">${lines.map((p,i)=>`<span><i style="background:${colors[i]}"></i>${planNames[p]}</span>`).join('')}</figcaption></figure>`;
 }
 
-export function reportHtml(title:string,d:Configuration,data:Comparison,grid:Grid,studies:Studies,baseUrl:string) {
+export function reportHtml(title:string,d:Configuration,data:Comparison,grid:Grid,studies:Studies,baseUrl:string,revision:string|null=null) {
   const reproduction=baseUrl+experimentFragment(d);
+  const snapshot=knownDataset(d.datasetVersion)??legacyDataset;
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${html(title)}</title>
 <style>body{width:min(900px,calc(100% - 32px));margin:28px auto;font:15px/1.5 system-ui;color:#222}h1,h2{font-family:Georgia,serif}h1{font-size:35px}.maps{display:flex;flex-wrap:wrap;gap:16px}figure{margin:0}.research-map{width:205px}.research-chart{max-width:560px}svg{display:block;width:100%;font:11px system-ui}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid #ccc}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}a{word-break:break-word}@media print{body{margin:0;width:100%;font-size:11pt}svg{print-color-adjust:exact}figure,table{break-inside:avoid}.print{display:none}} </style>
 <button class="print" onclick="print()">Print / save as PDF</button><h1>${html(title)}</h1><p>Jonkershoek, Western Cape, South Africa · ${html(d.date)} · ${html(d.scenario)} · seed ${d.seed}</p>
+<p>Environmental record ${html(snapshot.label)} · ${snapshot.start} to ${snapshot.end} · ${html(snapshot.id)}</p><p>Dataset manifest SHA-256 <code>${html(snapshot.manifestSha256)}</code>${revision?` · Build ${html(revision)}`:''}</p>
 <h2>Sensor map and paired reconstruction</h2><div class="maps">${mapSvg(grid,'Baseline',data.baseline)}${mapSvg(grid,'Degraded',data.degraded)}</div><p>Filled dots show available readings. Crosses mark unavailable sensors. Both maps use the same dimensionless 0–1 scale.</p>
 <h2>Comparative metrics</h2>${metricsTable(data.baseline,data.degraded)}<p>${d.withheld.length} fixed evaluation cells. Signed residual is prediction minus synthetic reference. ${data.relativeDegradation===null?'A relative RMSE change is unavailable.':`RMSE changed by ${(data.relativeDegradation*100).toFixed(1)}% against baseline.`}</p>
 ${studies.budget?`<h2>Sensor budgets</h2>${budgetChart(studies.budget)}`:''}
@@ -123,16 +142,17 @@ export type Entry={id:string;title:string;created:string;configuration:Configura
 export function readNotebook(raw:string|null,sim:Simulation):{entries:Entry[];skipped:number;warning:boolean} {
   if(raw===null)return {entries:[],skipped:0,warning:false};
   try {
+    if(raw.length>2_000_000)return {entries:[],skipped:0,warning:true};
     const envelope:unknown=JSON.parse(raw);
     if(!envelope||typeof envelope!=='object'||!('schemaVersion' in envelope)||envelope.schemaVersion!==1||
       !('entries' in envelope)||!Array.isArray(envelope.entries))return {entries:[],skipped:0,warning:true};
     const entries:Entry[]=[],seen=new Set<string>();
-    let skipped=0;
+    let skipped=Math.max(0,envelope.entries.length-40);
     for(const row of envelope.entries.slice(0,40)) {
       try {
         if(typeof row.id!=='string'||!/^[a-zA-Z0-9-]{1,50}$/.test(row.id)||seen.has(row.id)||typeof row.title!=='string'||
           !row.title.trim()||row.title.length>80||typeof row.created!=='string'||!Number.isFinite(Date.parse(row.created)))throw new Error();
-        entries.push({id:row.id,title:row.title,created:row.created,configuration:validateConfiguration(row.configuration,sim)});
+        entries.push({id:row.id,title:row.title,created:row.created,configuration:validateConfiguration(row.configuration,sim,true)});
         seen.add(row.id);
       } catch {skipped++;}
     }

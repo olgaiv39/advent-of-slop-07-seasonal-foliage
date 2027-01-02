@@ -1,3 +1,5 @@
+import {knownDataset,legacyDataset} from './datasets.js';
+import type {Dataset} from './datasets.js';
 import { clamp, DAY_MS, dayTime } from './data.js';
 import type { Coefficients, Grid, ScenarioId } from './data.js';
 import { geometry } from './grid.js';
@@ -7,7 +9,7 @@ import { chooseCells, chooseIntegrated, createSensorExperiment } from './sensors
 import type { EvaluationRow, Method, SensorBudget, Strategy } from './sensors.js';
 
 export const modelVersion = 'jonkershoek-sensor-research-1';
-export const datasetVersion = 'jonkershoek-2021-2025-a43d211f';
+export const datasetVersion = legacyDataset.id;
 export const budgets = [1,3,5,10,15,20] as const;
 export const plans = ['random','distributed','uncertainty','integrated'] as const;
 export const scenarios = ['historical','extended-dry','delayed-rain','wet-season','higher-drying'] as const;
@@ -23,7 +25,7 @@ export type Failure = {
   region:Region; delayDays:number; stalePolicy:'use'|'omit'; noiseStd:number; bias:number;
 };
 export type Configuration = {
-  schemaVersion:1; modelVersion:typeof modelVersion; datasetVersion:typeof datasetVersion;
+  schemaVersion:1; modelVersion:typeof modelVersion; datasetVersion:Dataset['id'];
   date:string; scenario:ScenarioId;
   forcing:{kind:Frame['environment']['forcingKind']; rainMm:number|null; vpdKpa:number|null; soilWater:number|null};
   layer:Layer; budget:SensorBudget; sensors:Sensor[]; placement:Plan|'manual'; method:Method;
@@ -68,31 +70,36 @@ export function configuration(sim:Simulation,settings:Coefficients['sensor'],sel
   const cells=unique(selection.cells??(plan==='manual'?[]:placement(frame,settings,plan,budget,seed)));
   const withheld=unique(selection.withheld??Array.from(frame.moisture.keys()).filter(i=>!cells.includes(i)));
   return validateConfiguration({
-    schemaVersion:1,modelVersion,datasetVersion,date,scenario,forcing:forcing(frame),layer,budget,
+    schemaVersion:1,modelVersion,datasetVersion:sim.dataset?.id??datasetVersion,date,scenario,forcing:forcing(frame),layer,budget,
     sensors:cells.map(i=>coordinate(frame.grid,i)),placement:plan,method,seed,withheld,
     failure:selection.failure??clearFailure(),
   },sim);
 }
 
-export function validateConfiguration(raw:unknown,sim:Simulation):Configuration {
-  const d=record(raw);
-  if(d.schemaVersion!==1||d.modelVersion!==modelVersion||d.datasetVersion!==datasetVersion)
+export function validateConfiguration(raw:unknown,sim:Simulation,allowForeign=false):Configuration {
+  const d=record(raw),snapshot=knownDataset(d.datasetVersion);
+  if(d.schemaVersion!==1||d.modelVersion!==modelVersion||!snapshot||(!allowForeign&&snapshot.id!==(sim.dataset?.id??datasetVersion)))
     throw new Error('This experiment uses an unsupported schema, model or dataset version.');
-  if(typeof d.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d.date)||!sim.dates.includes(d.date)
+  if(typeof d.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d.date)||d.date<snapshot.start||d.date>snapshot.end
+    ||!Number.isFinite(dayTime(d.date))||new Date(dayTime(d.date)).toISOString().slice(0,10)!==d.date
+    ||(!allowForeign&&!sim.dates.includes(d.date))
     ||!scenarios.includes(d.scenario as ScenarioId)||!layers.includes(d.layer as Layer)
     ||!budgets.includes(d.budget as SensorBudget)||!(d.method==='gp'||d.method==='idw')
     ||!(d.placement==='manual'||plans.includes(d.placement as Plan))||!integer(d.seed,0,0xffffffff))
     throw new Error('Invalid experiment date, scenario, layer, budget, algorithm or seed.');
-  const frame=sim.at(d.date,d.scenario as ScenarioId), size=frame.moisture.length;
-  const expected=forcing(frame), given=record(d.forcing);
-  if(!Object.entries(expected).every(([key,v])=>v===given[key]||
+  const grid=sim.grid,size=grid.shape_rows_cols[0]*grid.shape_rows_cols[1],given=record(d.forcing);
+  const expected=sim.dates.includes(d.date)?forcing(sim.at(d.date,d.scenario as ScenarioId)):null;
+  if(expected&&!Object.entries(expected).every(([key,v])=>v===given[key]||
     typeof v==='number'&&typeof given[key]==='number'&&Math.abs(v-given[key])<1e-10))
     throw new Error('Saved forcing does not match the released scenario and date.');
+  if(!expected&&(!['historical_reanalysis','counterfactual'].includes(String(given.kind))||
+    !['rainMm','vpdKpa','soilWater'].every(k=>given[k]===null||number(given[k],0,500))))
+    throw new Error('Invalid forcing in the saved experiment.');
   if(!Array.isArray(d.sensors)||d.sensors.length>Number(d.budget))throw new Error('Sensor count exceeds the budget.');
   const sensors=d.sensors.map(rawSensor=>{
     const sensor=record(rawSensor);
     if(!integer(sensor.cell,0,size-1))throw new Error('Sensor outside the study grid.');
-    const site=coordinate(frame.grid,sensor.cell as number);
+    const site=coordinate(grid,sensor.cell as number);
     if(typeof sensor.longitude!=='number'||typeof sensor.latitude!=='number'||
       !Number.isFinite(sensor.longitude)||!Number.isFinite(sensor.latitude)||
       Math.abs(sensor.longitude-site.longitude)>1e-10||Math.abs(sensor.latitude-site.latitude)>1e-10)
@@ -109,7 +116,7 @@ export function validateConfiguration(raw:unknown,sim:Simulation):Configuration 
     !number(f.radiusKm,0,35)||!number(f.clusterLoss,0,1)||!regions.includes(f.region as Region)||
     !integer(f.delayDays,0,60)||!(f.stalePolicy==='use'||f.stalePolicy==='omit')||
     !number(f.noiseStd,0,.5)||!number(f.bias,-.5,.5))throw new Error('Invalid failure settings.');
-  return {schemaVersion:1,modelVersion,datasetVersion,date:d.date,scenario:d.scenario as ScenarioId,forcing:expected,
+  return {schemaVersion:1,modelVersion,datasetVersion:snapshot.id,date:d.date,scenario:d.scenario as ScenarioId,forcing:expected??given as Configuration['forcing'],
     layer:d.layer as Layer,budget:d.budget as SensorBudget,sensors,placement:d.placement as Plan|'manual',
     method:d.method,seed:d.seed as number,withheld:unique(d.withheld),failure:{
       offline:unique(f.offline),dropout:f.dropout as number,clusterCell:f.clusterCell as number,

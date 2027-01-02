@@ -1,5 +1,5 @@
 import './experience/style.css';
-import { createSensorExperiment, createSimulation, loadModelAssets, sensorBudgets } from './model/index.js';
+import { createSensorExperiment, createSimulation, sensorBudgets } from './model/index.js';
 import type { Frame, Method, ScenarioId, SensorBudget, Simulation, Strategy } from './model/index.js';
 import { createAmbience } from './experience/ambience.js';
 import { copy, layerInfo, layerValues, methods, modes, scenarioNames, season, showDate, species, strategies, value } from './experience/copy.js';
@@ -13,16 +13,21 @@ import type { Relief } from './experience/terrain.js';
 import { benchmarkLegend, drawBenchmark, historyChart } from './experience/charts.js';
 import type { Benchmark, History } from './experience/charts.js';
 import { icon } from './experience/icons.js';
-import type { mountResearch } from './experience/research.js';
+import type { mountResearch, SharedExperiment } from './experience/research.js';
+import {datasetUrl, experimentDataset, extendedDataset, knownDataset, loadVerifiedDataset, locationDataset} from './model/datasets.js';
 
 const byId=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const app=byId('app');
-app.innerHTML=layout();
+let dataset=extendedDataset as ReturnType<typeof locationDataset>;
+let invalidDatasetRequest='';
+try {dataset=locationDataset(new URL(location.href));}
+catch(error){invalidDatasetRequest=error instanceof Error?error.message:'Invalid environmental record link.';}
+app.innerHTML=layout(dataset);
 const openingDate='2024-10-18';
 const dayMs=86_400_000;
 const dateNum=(date:string)=>Date.parse(date+'T00:00:00Z');
 const iso=(date:number)=>new Date(date).toISOString().slice(0,10);
-const start=dateNum('2021-01-01'),end=dateNum('2025-12-31');
+const start=dateNum(dataset.start),end=dateNum(dataset.end);
 const limit=(n:number,a:number,b:number)=>Math.max(a,Math.min(b,n));
 const storeKey='jonkershoek-field-notes-v1';
 const seed=17011;
@@ -57,10 +62,14 @@ function select(id:string,text:string|number){byId<HTMLSelectElement>(id).value=
 function pressed(id:string,on:boolean){byId(id).setAttribute('aria-pressed',String(on));}
 function announce(message:string){status.textContent=message;}
 let research:ReturnType<typeof mountResearch>|undefined, researchRequest=0;
+const initialResearchUrl=new URL(location.href);
+if(initialResearchUrl.hash==='#experiments'||initialResearchUrl.hash.startsWith('#experiment='))initialResearchUrl.hash='';
+let acceptedResearchUrl=initialResearchUrl.href;
+let pendingResearchLink:URL|undefined;
 let mode:Mode='observe',playing=!motion.matches&&!resumed,quiet=false,sound=false;
 let lens:number|null=null,sync=false,sensorViewUncertainty=false;
 let moving=false,moveFrom:number|null=null, strategy:'manual'|Strategy='manual',competing:''|Strategy='';
-let simulation:Simulation, input:Awaited<ReturnType<typeof loadModelAssets>>, frame:Frame;
+let simulation:Simulation, input:Awaited<ReturnType<typeof loadVerifiedDataset>>, frame:Frame;
 let relief:Relief,envMap:View,historicalMap:View,sensorMap:View,otherSensors:View;
 let experiment:Session,experimentFrame='',sensorDirty=true,ready=false;
 let lastReconstruction:ReturnType<Session['reconstruct']>;
@@ -86,8 +95,18 @@ function setMode(next:Mode){
   window.scrollTo({top:0,behavior:'instant'});
   render();
 }
-function closeResearch(focus:boolean) {
+function restoreResearchUrl() {
+  // Replace the rejected history entry without creating another navigation event.
+  history.replaceState(history.state,'',acceptedResearchUrl);
+}
+function cancelResearchLink(restore=true) {
+  const pending=pendingResearchLink;
+  pendingResearchLink=undefined;
+  if(restore&&pending?.href===location.href)restoreResearchUrl();
+}
+function closeResearch(focus:boolean,restoreLink=true) {
   researchRequest++;
+  cancelResearchLink(restoreLink);
   if(!app.hasAttribute('data-research'))return;
   research?.close();
   app.removeAttribute('data-research');
@@ -95,40 +114,97 @@ function closeResearch(focus:boolean) {
   byId('placement-workspace').hidden=false;
   byId('explore-experiments').hidden=false;
   if(focus) {
-    if(location.hash==='#experiments'||location.hash.startsWith('#experiment='))
-      history.replaceState(null,'',location.pathname+location.search);
+    if(location.hash==='#experiments'||location.hash.startsWith('#experiment=')){
+      history.replaceState(history.state,'',location.pathname+location.search);
+      acceptedResearchUrl=location.href;
+    }
     byId('explore-experiments').focus();
   }
 }
-async function openResearch(fragment='') {
-  if(!ready)return;
+async function openResearch(shared?:SharedExperiment,applicable=()=>true) {
+  if(!ready)return false;
   const request=++researchRequest;
   try {
-    const {mountResearch}=await import('./experience/research.js');
-    if(request!==researchRequest)return;
     const root=byId('research-workspace');
-    research??=mountResearch(root,simulation,input.assets,input.coefficients,()=>({
-      date:state.date,scenario:state.scenario,layer:state.layer,budget:state.budget,
-      placement:state.sensors.length?strategy:'distributed',method:state.method,seed,
-      cells:state.sensors.length?state.sensors:undefined,
-    }),()=>closeResearch(true));
+    if(!research){
+      const {mountResearch}=await import('./experience/research.js');
+      if(request!==researchRequest||!applicable())return false;
+      research??=mountResearch(root,simulation,input.assets,input.coefficients,()=>({
+        date:state.date,scenario:state.scenario,layer:state.layer,budget:state.budget,
+        placement:state.sensors.length?strategy:'distributed',method:state.method,seed,
+        cells:state.sensors.length?state.sensors:undefined,
+      }),()=>closeResearch(true));
+    }
+    if(!applicable())return false;
     if(mode!=='sensors')setMode('sensors');
     app.dataset.research='true';
     byId('placement-workspace').hidden=true;
     byId('explore-experiments').hidden=true;
     root.hidden=false;
-    research.open(fragment);
+    research.open(shared);
+    return true;
   } catch(error) {
     closeResearch(false);
     announce(error instanceof Error?error.message:'Experiment workspace could not be opened.');
+    return false;
   }
 }
-function checkResearchLink() {
-  const hash=location.hash;
-  if(hash==='#experiments'||hash.startsWith('#experiment='))void openResearch(hash);
+async function checkResearchLink() {
+  if(!ready)return;
+  const url=new URL(location.href),hash=url.hash;
+  if(pendingResearchLink?.href===url.href)return;
+  pendingResearchLink=undefined;
+  if(url.href===acceptedResearchUrl)return;
+  if(!hash.startsWith('#experiment=')){
+    acceptedResearchUrl=url.href;
+    if(hash==='#experiments')void openResearch(undefined,()=>location.href===url.href);
+    return;
+  }
+  pendingResearchLink=url;
+  const applicable=()=>pendingResearchLink===url&&location.href===url.href;
+  try {
+    const target=experimentDataset(hash)!;
+    const {fromFragment}=await import('./model/research.js');
+    if(!applicable())return;
+    let targetSimulation=simulation;
+    if(target!==dataset){
+      const data=await loadVerifiedDataset(target,new URL(document.baseURI));
+      if(!applicable())return;
+      targetSimulation=createSimulation(data.assets,data.coefficients);
+    }
+    const configuration=fromFragment(hash.split('&',1)[0]!,targetSimulation);
+    if(research&&!research.canLeave()){
+      restoreResearchUrl();
+      return;
+    }
+    if(target!==dataset){
+      location.replace(datasetUrl(url,target,hash));
+      acceptedResearchUrl=url.href;
+      return;
+    }
+    if(await openResearch({fragment:hash,configuration},applicable)&&applicable())acceptedResearchUrl=url.href;
+  } catch(error){
+    if(!applicable())return;
+    restoreResearchUrl();
+    announce(error instanceof Error?error.message:'Invalid experiment link.');
+  } finally {
+    if(pendingResearchLink===url)pendingResearchLink=undefined;
+  }
 }
-window.addEventListener('hashchange',checkResearchLink);
-button('explore-experiments',()=>void openResearch());
+window.addEventListener('hashchange',()=>void checkResearchLink());
+button('explore-experiments',()=>{cancelResearchLink();void openResearch();});
+change('dataset-select',id=>{
+  const target=knownDataset(id);
+  if(target&&target!==dataset){
+    cancelResearchLink();
+    if(research&&!research.canLeave()){select('dataset-select',dataset.id);return;}
+    closeResearch(false);
+    location.assign(datasetUrl(new URL(location.href),target));
+  }
+});
+window.addEventListener('pagehide',()=>closeResearch(false,false));
+// The live dataset owns this control even when Chromium restores saved form values.
+window.addEventListener('pageshow',()=>requestAnimationFrame(()=>select('dataset-select',dataset.id)));
 
 function setPlaying(on:boolean) {
   playing=on;carry=0;lastTick=performance.now();renderTimeline();
@@ -162,10 +238,11 @@ function renderTimeline(){
   });
   const el=byId<HTMLTimeElement>('active-date');
   el.dateTime=date;el.textContent=showDate(date);
+  byId('active-comparison').hidden=date<=dataset.rainThrough;
   select('year',year);select('speed',state.speed);
   byId<HTMLInputElement>('date').value=date;
   const range=byId<HTMLInputElement>('scrub');
-  range.max=String((Date.UTC(year+1,0,1)-jan)/dayMs-1);
+  range.max=String((Math.min(Date.UTC(year+1,0,1)-dayMs,end)-jan)/dayMs);
   range.value=String((dateNum(date)-jan)/dayMs);
   range.style.setProperty('--progress',`${Number(range.value)/Number(range.max)*100}%`);
   range.setAttribute('aria-valuetext',showDate(date));
@@ -258,7 +335,7 @@ function paintEnvironment(){
   byId('main-map-label').textContent=heading;
   byId('beneath-date').textContent=`${season(frame.date)} / ${showDate(frame.date)}`;
   select('scenario',state.scenario);select('layer',state.layer);
-  byId('layer-metadata').textContent=layerMetadata[state.layer];
+  byId('layer-metadata').textContent=layerMetadata[state.layer]+(state.layer==='rain'?` CHIRPS polygon comparison for this date: ${frame.environment.chirpsPolygonPrecipitationMm===null?'unavailable in this release':frame.environment.chirpsPolygonPrecipitationMm.toFixed(2)+' mm'}.`:'' );
   byId('scenario-note').hidden=state.scenario==='historical';
   paintLegend('environment-legend',l.palette,l.min,l.max,l.unit,l.name);
   const original=sync?sameDateHistory():null;
@@ -375,7 +452,7 @@ async function paintBenchmark(){
     finally{loadingBenchmark=false;}
   }
   drawBenchmark(budgetPlot,benchmark,state.method,state.budget);
-  note.textContent=`Aggregate precomputed trials · ${benchmark.dates.length} dates × ${benchmark.seeds.length} seeds · ${methods[state.method]}. The current trial is reported separately.`;
+  note.textContent=`Frozen 2021–2025 benchmark · ${benchmark.dates.length} dates × ${benchmark.seeds.length} seeds · ${methods[state.method]}. The current trial is reported separately.`;
   const selected=benchmark.rows.filter(row=>row.budget===state.budget&&row.method===state.method);
   byId('benchmark-at-budget').textContent=`At ${state.budget} sensors · ${benchmarkLegend.map(s=>`${s.name} ${value(selected.find(r=>r.strategy===s.id)?.rmse??null,3)}`).join(' · ')}`;
 }
@@ -640,17 +717,18 @@ render();
 async function startExperience() {
   try {
     announce(copy.loading);
-    input=await loadModelAssets(new URL('./data/',document.baseURI));
+    if(invalidDatasetRequest)throw new Error(invalidDatasetRequest);
+    input=await loadVerifiedDataset(dataset,new URL(document.baseURI));
     simulation=createSimulation(input.assets,input.coefficients);
     relief=makeRelief(input.assets.terrain);
     ready=true;app.dataset.ready='true';
     announce('The landscape is ready.');
     render();
-    checkResearchLink();
+    void checkResearchLink();
   } catch(error) {
     console.error(error);
     const problem=document.createElement('p');
-    problem.className='failure';problem.textContent=copy.loadError;
+    problem.className='failure';problem.textContent=invalidDatasetRequest||copy.loadError;
     app.prepend(problem);announce(copy.loadError);setPlaying(false);
   }
 }

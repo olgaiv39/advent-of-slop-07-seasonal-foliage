@@ -144,8 +144,20 @@ test('sensitivity leaves the baseline simulation untouched and ranks bounded rep
 });
 
 test('independent exports and notebook preserve evidence and recover valid legacy-independent entries',()=>{
-  const json=evidence('Test experiment',base,result);
+  const identity={
+    applicationRevision:'91b27491993f5801298bbd4265e27ba7ee001cc5',
+    manifestSha256:'a43d211f5209da819490c5f7d7ba6cf00155e42cfab847804841176fb06def64',
+    coefficientsSha256:'9d497b00fd96a32a96668147b2900b07d21069d78fa2638c87dbb3405c23d2b0',
+  };
+  const json=evidence('Test experiment',base,result,{},identity);
+  assert.equal(json.schemaVersion,2);
   assert.deepEqual(JSON.parse(JSON.stringify(json)).configuration,base);
+  assert.equal(json.configuration.schemaVersion,1);
+  assert.equal(json.provenance.applicationRevision,identity.applicationRevision);
+  assert.equal(json.provenance.manifestSha256,identity.manifestSha256);
+  assert.equal(json.provenance.coefficientsSha256,identity.coefficientsSha256);
+  assert.match(json.provenance.manifest,new RegExp('/blob/'+identity.applicationRevision+'/'));
+  assert.equal(evidence('Unstamped preview',base,result).provenance.applicationRevision,null);
   assert.equal(json.provenance.evidenceType,'synthetic_sensor_experiment');
   const csv=experimentCsv(' \t=1+2',base,result,sim.grid);
   assert(csv.includes(`"' \t=1+2"`));

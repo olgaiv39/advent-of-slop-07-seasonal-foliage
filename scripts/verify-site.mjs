@@ -23,6 +23,21 @@ async function verifyBuild(origin, release) {
   assert.ok(badge.name,'Missing badge name');
 
   const assets = new Set(['index.html','preview.png',...(config.requiredAssets ?? [])]);
+  for(const [folder,pin] of [
+    ['data','a43d211f5209da819490c5f7d7ba6cf00155e42cfab847804841176fb06def64'],
+    ['data-2026','eab555254f0eee62110354e3889d6bce2ac67a377553a0c19fe5dee25cc12104'],
+  ]) {
+    const metadata=await readFile(resolve(root,folder,'provenance.json'));
+    assert.equal(digest(metadata),pin,`Unexpected ${folder} provenance`);
+    assets.add(`${folder}/provenance.json`);
+    const {exports}=JSON.parse(metadata);
+    for(const name of ['chirps.json','daily.json','field.json','terrain.json','vegetation.json','model/coefficients.json']) {
+      const file=`${folder}/${name}`;
+      const expected=name==='model/coefficients.json'?'9d497b00fd96a32a96668147b2900b07d21069d78fa2638c87dbb3405c23d2b0':exports[name].sha256;
+      assert.equal(digest(await readFile(resolve(root,file))),expected,`Unexpected ${file} bytes`);
+      assets.add(file);
+    }
+  }
   const canonical = new URL(origin);
   const tagPattern = /<(script|link|img|source|video|audio)\b[^>]*>/gi;
   for (const [tag,kind] of html.matchAll(tagPattern)) {

@@ -1,5 +1,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const { runClipboardCases } = require('./research-clipboard-cases.cjs');
+const { runNotebookCases } = require('./notebook-browser.cjs');
+const { runNavigationCases } = require('./notebook-navigation-cases.cjs');
 const { chromium } = require(process.env.FOREST_PLAYWRIGHT || 'playwright');
 
 const url = process.argv[2] || 'http://127.0.0.1:4173/advent-of-slop-07-seasonal-foliage/';
@@ -13,10 +16,10 @@ const text = (page,id) => page.locator('#'+id).textContent();
 async function shot(page, name) {
   if (artifact) await page.screenshot({path:'qa-output/'+name+'.jpg',type:'jpeg',quality:84,fullPage:true,animations:'disabled'});
 }
-async function download(page,id,expected) {
+async function download(page,id,expected,captureName=expected) {
   const [file]=await Promise.all([page.waitForEvent('download'),click(page,id)]);
   assert.equal(file.suggestedFilename(),expected);
-  if(artifact)await file.saveAs('qa-output/'+expected);
+  if(artifact)await file.saveAs('qa-output/'+captureName);
   return fs.readFile(await file.path(),'utf8');
 }
 async function waitText(page,id,query) {
@@ -82,6 +85,10 @@ async function waitText(page,id,query) {
       const config=JSON.parse(await download(p,'research-config-export','jonkershoek-experiment.json'));
       const json=JSON.parse(await download(p,'research-json','jonkershoek-results.json'));
       assert.deepEqual(config,json.configuration);
+      assert.equal(json.schemaVersion,2);
+      assert.match(json.provenance.manifestSha256,/^[a-f0-9]{64}$/);
+      assert.match(json.provenance.coefficientsSha256,/^[a-f0-9]{64}$/);
+      if (process.env.FOREST_EXPECTED_REVISION) assert.equal(json.provenance.applicationRevision,process.env.FOREST_EXPECTED_REVISION);
       assert(json.result.baseline.metrics.active>json.result.degraded.metrics.active);
       assert.equal(json.result.baseline.metrics.evaluated,json.result.degraded.metrics.evaluated);
       assert.match(await download(p,'research-csv','jonkershoek-results.csv'),/cluster dropout/);
@@ -91,6 +98,54 @@ async function waitText(page,id,query) {
       await p.locator('#research-file').setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from('{}')});
       await waitText(p,'research-status','unsupported schema');
       await p.locator('#research-file').setInputFiles({name:'trial.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(config))});
+      await waitText(p,'research-status','unsaved draft');
+      await p.evaluate(()=>{
+        const original=File.prototype.text;
+        File.prototype.text=function(){
+          if(this.name!=='earlier.json')return original.call(this);
+          return new Promise(resolve=>{window.finishEarlierImport=async()=>{
+            resolve(await original.call(this));
+            await Promise.resolve();
+          };});
+        };
+      });
+      const load=(name,value)=>p.locator('#research-file').setInputFiles({
+        name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value)),
+      });
+      await load('earlier.json',{...config,seed:42});
+      await p.waitForFunction(()=>typeof window.finishEarlierImport==='function');
+      const legacyExport={...json,schemaVersion:1,configuration:{...config,seed:73}};
+      await load('newer.json',legacyExport);
+      await p.waitForFunction(()=>document.querySelector('#r-seed').value==='73');
+      await p.evaluate(async()=>{await window.finishEarlierImport();});
+      assert.equal(await p.locator('#r-seed').inputValue(),'73');
+      await load('trial.json',config);
+      await p.waitForFunction(seed=>document.querySelector('#r-seed').value===String(seed),config.seed);
+      await p.evaluate(()=>{
+        delete window.finishEarlierImport;
+        const set=window.setTimeout, clear=window.clearTimeout;
+        let failure;
+        window.setTimeout=function(callback,delay,...args){
+          if(delay!==160)return set.call(this,callback,delay,...args);
+          failure=()=>callback(...args);
+          return -1;
+        };
+        window.clearTimeout=function(id){if(id===-1)failure=undefined;else clear.call(this,id);};
+        window.finishFailureEdit=()=>{failure();window.setTimeout=set;window.clearTimeout=clear;};
+      });
+      await load('earlier.json',{...config,seed:42});
+      await p.waitForFunction(()=>typeof window.finishEarlierImport==='function');
+      if(await p.locator('#research-failure').getAttribute('open')===null)await p.locator('#research-failure summary').click();
+      await p.locator('#r-dropout').fill('73');
+      await p.evaluate(async()=>{await window.finishEarlierImport();});
+      assert.equal(await p.locator('#r-dropout').inputValue(),'73');
+      assert.equal(await p.locator('#r-seed').inputValue(),String(config.seed));
+      await p.evaluate(()=>window.finishFailureEdit());
+      const afterRace=JSON.parse(await download(p,'research-json','jonkershoek-results.json','jonkershoek-after-import-race.json'));
+      assert.equal(afterRace.configuration.seed,config.seed);
+      assert.equal(afterRace.configuration.failure.dropout,.73);
+      assert.deepEqual(afterRace.result.withheld,config.withheld);
+      await load('trial.json',config);
       await waitText(p,'research-status','unsaved draft');
       assert.equal(await p.evaluate(()=>localStorage.getItem('jonkershoek-field-notes-v1')),legacy);
       assert.equal(await p.evaluate(()=>localStorage.getItem('jonkershoek-research-notebook-v1')),null);
@@ -135,7 +190,20 @@ async function waitText(page,id,query) {
       assert(await p.locator('#postcard').isVisible());
       await ctx.close();
     }
+    const clipboard = await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'});
+    try {
+      const p=await clipboard.newPage();
+      p.on('pageerror',err=>errors.push(err.message));
+      await p.goto(url);
+      await p.waitForSelector('#app[data-ready=true]');
+      const results=await runClipboardCases(p);
+      console.log(`${results.length} controlled Clipboard ordering and ownership cases passed in Chromium.`);
+    } finally {await clipboard.close();}
     assert.deepEqual(errors,[]);
     console.log('Research guides, zero-sensor behavior, workers, downloads, import, sharing and notebook passed in Chromium across all five layouts.');
+    const notebookChecks=await runNotebookCases(browser,url,artifact?'qa-output/notebook':undefined);
+    console.log(`Notebook cases passed across ${notebookChecks.length} native viewport sizes and both data versions.`);
+    const navigation=await runNavigationCases(browser,url,{viewports:[[1440,900]]});
+    console.log(`${navigation[0].checks.length} shared-link navigation controls passed in Chromium.`);
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
