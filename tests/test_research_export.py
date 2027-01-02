@@ -1,11 +1,14 @@
 import copy
 import hashlib
+import json
 import shutil
+from statistics import mean
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from pipeline.verify_research_export import verify
+from pipeline.verify_research_export import replay, verify
 
 def example():
     conf = {"schemaVersion": 1, "modelVersion": "jonkershoek-sensor-research-1",
@@ -96,3 +99,68 @@ class EvidenceVerification(unittest.TestCase):
         value["result"]["baseline"]["evaluation"][0]["residual"] = float("nan")
         with self.assertRaisesRegex(ValueError, "Malformed evaluation row"):
             verify(value)
+
+
+@unittest.skipUnless(Path('dist/model/index.js').is_file(), 'Replay tests require pnpm build')
+class EvidenceReplay(unittest.TestCase):
+    data = Path('public/data')
+    model = Path('dist/model')
+
+    @classmethod
+    def setUpClass(cls):
+        fixtures = subprocess.check_output(['node', 'tests/research-replay-fixtures.mjs'], timeout=30)
+        cls.examples = json.loads(fixtures)
+
+    def test_paired_model_gp_idw_and_unobserved(self):
+        for value in self.examples.values():
+            with self.subTest(method=value['configuration']['method']):
+                result = replay(value, self.data, self.model)
+                self.assertTrue(result['modelReplay']['verified'])
+                self.assertFalse(result['optionalStudySummariesVerified'])
+                self.assertEqual(len(result['checkedInputFiles']), 7)
+
+    def test_legacy_replay_uses_the_pinned_release(self):
+        value = copy.deepcopy(self.examples['gp'])
+        value['schemaVersion'] = 1
+        for key in ('applicationRevision', 'manifestSha256', 'coefficientsSha256'):
+            del value['provenance'][key]
+        del value['reproduction']
+        self.assertEqual(len(replay(value, self.data, self.model)['checkedInputFiles']), 7)
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory) / 'data'
+            shutil.copytree(self.data, data)
+            coefficients = data / 'model/coefficients.json'
+            coefficients.write_bytes(coefficients.read_bytes() + b' ')
+            with self.assertRaisesRegex(ValueError, 'Replay data differs from the pinned release'):
+                replay(value, data, self.model)
+
+    def test_rejects_consistently_altered_observation_and_spread(self):
+        changed = copy.deepcopy(self.examples['gp'])
+        reading = changed['result']['baseline']['observations'][0]
+        reading['value'] = .99 if reading['value'] < .5 else .01
+        verify(changed, self.data)
+        with self.assertRaisesRegex(ValueError, r'result.baseline.observations\[0\].value'):
+            replay(changed, self.data, self.model)
+        changed = copy.deepcopy(self.examples['gp'])
+        arm = changed['result']['degraded']
+        arm['std'] = [spread * .5 for spread in arm['std']]
+        for row in arm['evaluation']:
+            row['std'] = arm['std'][row['cell']]
+        spread = mean(row['std'] for row in arm['evaluation'])
+        arm['metrics'].update(spread=spread, meanIntervalWidth=3.92*spread,
+                              coverage95=mean(abs(row['residual']) <= 1.96*row['std'] for row in arm['evaluation']))
+        verify(changed, self.data)
+        with self.assertRaisesRegex(ValueError, r'result.degraded.std\[0\]'):
+            replay(changed, self.data, self.model)
+
+    def test_rejects_consistent_wrong_seed_model_and_dataset(self):
+        for key, value, message in [('seed', 42, 'Replay numeric mismatch'),
+                                    ('modelVersion', 'unknown', 'Model replay rejected'),
+                                    ('datasetVersion', 'unknown-a43d211f', 'Model replay rejected')]:
+            with self.subTest(key=key):
+                changed = copy.deepcopy(self.examples['gp'])
+                for section in ('provenance', 'configuration', 'baselineConfiguration'):
+                    changed[section][key] = value
+                verify(changed, self.data)
+                with self.assertRaisesRegex(ValueError, message):
+                    replay(changed, self.data, self.model)

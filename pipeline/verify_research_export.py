@@ -5,10 +5,15 @@ import hashlib
 import json
 import math
 import re
+import subprocess
 from pathlib import Path
 from statistics import mean
 
 DATA_PAYLOADS = ('chirps.json', 'daily.json', 'field.json', 'terrain.json', 'vegetation.json')
+DATA_DIGESTS = {
+    'provenance.json': 'a43d211f5209da819490c5f7d7ba6cf00155e42cfab847804841176fb06def64',
+    'model/coefficients.json': '9d497b00fd96a32a96668147b2900b07d21069d78fa2638c87dbb3405c23d2b0',
+}
 
 def require(condition, reason):
     if not condition:
@@ -24,6 +29,18 @@ def close(actual, expected):
     return actual is None if expected is None else numeric(actual) and math.isclose(
         actual, expected, rel_tol=1e-10, abs_tol=1e-11
     )
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def verify_payloads(root):
+    source = json.loads((root / 'provenance.json').read_bytes())['exports']
+    for name in DATA_PAYLOADS:
+        payload = (root / name).read_bytes()
+        require(source[name]['bytes'] == len(payload) and
+                source[name]['sha256'] == hashlib.sha256(payload).hexdigest(),
+                'Dataset payload mismatch: ' + name)
+    return list(DATA_PAYLOADS)
 
 def verify_arm(arm, conf, cells):
     observations = arm["observations"]
@@ -110,18 +127,10 @@ def verify(data, dataset_root=None):
             if digest is not None and key == "manifestSha256":
                 require(conf["datasetVersion"].endswith("-" + digest[:8]), "Dataset version fingerprint mismatch")
             if dataset_root:
-                actual = hashlib.sha256((dataset_root / name).read_bytes()).hexdigest()
-                require(digest == actual, "Dataset digest mismatch: " + name)
+                require(digest == sha256(dataset_root / name), "Dataset digest mismatch: " + name)
                 checked.append(name)
         if dataset_root:
-            manifest = json.loads((dataset_root / "provenance.json").read_bytes())
-            source = manifest["exports"]
-            for name in DATA_PAYLOADS:
-                payload = (dataset_root / name).read_bytes()
-                require(source[name]["bytes"] == len(payload) and
-                        source[name]["sha256"] == hashlib.sha256(payload).hexdigest(),
-                        "Dataset payload mismatch: " + name)
-                checked.append(name)
+            checked.extend(verify_payloads(dataset_root))
     elif dataset_root:
         raise ValueError("Schema 1 has no full input digests. Run without --data to verify its metrics.")
     cells = conf["withheld"]
@@ -141,14 +150,53 @@ def verify(data, dataset_root=None):
     return {"schemaVersion": data["schemaVersion"], "checkedInputFiles": checked,
             "baseline": baseline, "degraded": degraded, "optionalStudySummariesVerified": False}
 
+def compare_replay(actual, expected, path):
+    if isinstance(expected, dict):
+        require(isinstance(actual, dict) and actual.keys() == expected.keys(), 'Replay fields mismatch: ' + path)
+        for key in expected:
+            compare_replay(actual[key], expected[key], f'{path}.{key}')
+    elif isinstance(expected, list):
+        require(isinstance(actual, list) and len(actual) == len(expected), 'Replay length mismatch: ' + path)
+        for index, value in enumerate(expected):
+            compare_replay(actual[index], value, f'{path}[{index}]')
+    elif type(expected) in (float, int):
+        require(close(actual, expected), 'Replay numeric mismatch: ' + path)
+    else:
+        require(type(actual) is type(expected) and actual == expected, 'Replay value mismatch: ' + path)
+
+def replay(data, dataset_root, model_dir, node='node'):
+    receipt = verify(data, dataset_root if data['schemaVersion'] == 2 else None)
+    for name, digest in DATA_DIGESTS.items():
+        require(sha256(dataset_root / name) == digest, 'Replay data differs from the pinned release: ' + name)
+    if data['schemaVersion'] == 1:
+        receipt['checkedInputFiles'] = list(DATA_DIGESTS) + verify_payloads(dataset_root)
+    runner = Path(__file__).with_name('replay_research_export.mjs')
+    process = subprocess.run([node, str(runner), str(dataset_root), str(model_dir)],
+                             input=json.dumps(data['configuration']), text=True, capture_output=True, timeout=30)
+    require(process.returncode == 0, 'Model replay rejected the configuration: ' + process.stderr.strip())
+    reproduced = json.loads(process.stdout)
+    for key in ('configuration', 'baselineConfiguration', 'result'):
+        compare_replay(data[key], reproduced[key], key)
+    compare_replay(data['evaluation']['withheld'], reproduced['result']['withheld'], 'evaluation.withheld')
+    receipt['modelReplay'] = {'verified': True, 'scope': 'paired synthetic sensor experiment',
+                              'applicationRevisionAuthenticated': False,
+                              'numericRelativeTolerance': 1e-10, 'numericAbsoluteTolerance': 1e-11}
+    return receipt
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("export", type=Path)
     parser.add_argument("--data", type=Path)
+    parser.add_argument('--replay-model', type=Path, help='Local directory containing the built model modules')
+    parser.add_argument('--node', default='node', help='Node executable used for model replay')
     args = parser.parse_args()
+    if args.replay_model and not args.data:
+        parser.error('--replay-model requires --data')
     try:
-        receipt = verify(json.loads(args.export.read_text()), args.data)
-    except (ValueError, KeyError, TypeError, IndexError, OSError, OverflowError) as error:
+        data = json.loads(args.export.read_text())
+        receipt = (replay(data, args.data, args.replay_model, args.node) if args.replay_model
+                   else verify(data, args.data))
+    except (ValueError, KeyError, TypeError, IndexError, OSError, OverflowError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"Could not verify experiment: {error}\n")
     print(json.dumps(receipt, sort_keys=True, indent=2))
 
