@@ -176,6 +176,12 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   const cache=new Map<string,BudgetStudy|CalibrationStudy|SensitivityStudy>();
   let notebook:Entry[]=[];
   let importGeneration=0, pendingImport=false;
+  const shareAddress=field('research-share-address');
+  let shareRequest:{url:string;focus:Element|null}|null=null;
+  function retireShare() {
+    shareRequest=null;
+    shareAddress.hidden=true;
+  }
   try {
     const stored=readNotebook(localStorage.getItem(notebookKey),sim);
     notebook=stored.entries;historyWarning=stored.warning;
@@ -193,6 +199,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     running=null;
   }
   function changeTab(next:Tab,focus=false) {
+    if(next!==tab)retireShare();
     tab=next;
     for(const key of Object.keys(tabs) as Tab[]){
       const button=el('research-tab-'+key);
@@ -313,7 +320,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     active=next;
     if(next.method!=='gp')spread=false;
     result=nextResult;
-    el('research-share-address').hidden=true;
+    retireShare();
     studies={};
     for(const k of studyKinds)paintStudy(k);
     el('research-target-result').textContent='';
@@ -380,10 +387,12 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   }
   const draftFields=new Set(['r-date','r-scenario','r-budget','r-placement','r-method','r-seed','r-cells','r-withheld']);
   configForm.addEventListener('input',e=>{
-    if(!pendingImport||!draftFields.has((e.target as HTMLElement).id))return;
+    if((!pendingImport&&!shareRequest&&shareAddress.hidden)||!draftFields.has((e.target as HTMLElement).id))return;
     try {
       const next=readDraft();
-      if(JSON.stringify({...next,layer:active.layer})!==JSON.stringify(active))invalidateImport();
+      if(JSON.stringify({...next,layer:active.layer})!==JSON.stringify(active)){
+        invalidateImport();retireShare();
+      }
     } catch { /* Leave an invalid draft editable without taking ownership from the file read. */ }
   });
   configForm.addEventListener('submit',e=>{
@@ -408,9 +417,11 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     return validateConfiguration({...active,failure:f},sim);
   }
   function claimFailureEdit() {
-    if(!pendingImport)return;
+    if(!pendingImport&&!shareRequest&&shareAddress.hidden)return;
     try {
-      if(JSON.stringify(readFailures().failure)!==JSON.stringify(active.failure))invalidateImport();
+      if(JSON.stringify(readFailures().failure)!==JSON.stringify(active.failure)){
+        invalidateImport();retireShare();
+      }
     } catch { /* The debounce callback reports invalid settings without superseding an import. */ }
   }
   function applyFailures() {
@@ -430,22 +441,33 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   });
   on('research-restore',()=>{replaceDraft(original);status('Original configuration restored.');});
   on('research-duplicate',()=>{
-    flushFailures();invalidateImport();
+    flushFailures();invalidateImport();retireShare();
     title=(titleNow().slice(0,72)+' (copy)').slice(0,80);
     id=null;original=structuredClone(active);put('research-name',title);status('Duplicated as an unsaved draft.');
   });
 
   function baseUrl(){return location.origin+location.pathname;}
   function fragment(){return experimentFragment(active)+(guide?'&guide='+guide:'')+(tab!=='reliability'?'&view='+tab:'');}
-  on('research-share',()=>{
-    flushFailures();
-    const url=baseUrl()+fragment();
-    void Promise.resolve().then(()=>navigator.clipboard.writeText(url)).then(()=>{
-      el('research-share-address').hidden=true;status('Experiment link copied.');
-    }).catch(()=>{
-      const input=field('research-share-address');input.value=url;input.hidden=false;input.focus();input.select();
-      status('Copy the selected link to share this configuration.');
-    });
+  on('research-share',async()=>{
+    flushFailures();retireShare();
+    const request={url:baseUrl()+fragment(),focus:document.activeElement};
+    shareRequest=request;
+    try {
+      await navigator.clipboard.writeText(request.url);
+    } catch {
+      if(shareRequest!==request)return;
+      shareRequest=null;
+      shareAddress.value=request.url;shareAddress.hidden=false;
+      if(document.activeElement===request.focus){
+        shareAddress.focus();shareAddress.select();
+        status('Copy the selected link to share this configuration.');
+      } else {
+        status('Copy the link in the Experiment link field.');
+      }
+      return;
+    }
+    if(shareRequest!==request)return;
+    retireShare();status('Experiment link copied.');
   });
   on('research-config-export',()=>{
     flushFailures();download('jonkershoek-experiment.json',JSON.stringify(active,null,2),'application/json');
@@ -454,6 +476,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   field('research-file').addEventListener('change',async()=>{
     const input=field('research-file'),file=input.files?.[0];
     if(!file)return;
+    retireShare();
     const generation=++importGeneration;
     pendingImport=true;
     input.value='';
@@ -595,6 +618,6 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
         el('research-title').scrollIntoView({block:'start',behavior:'instant'});
       }
     },
-    close(){invalidateImport();if(initialized){flushFailures();cancel();refreshRuns();}}
+    close(){invalidateImport();retireShare();if(initialized){flushFailures();cancel();refreshRuns();}}
   };
 }

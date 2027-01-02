@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const { runClipboardCases } = require('./research-clipboard-cases.cjs');
 const { chromium } = require(process.env.FOREST_PLAYWRIGHT || 'playwright');
 
 const url = process.argv[2] || 'http://127.0.0.1:4173/advent-of-slop-07-seasonal-foliage/';
@@ -187,6 +188,15 @@ async function waitText(page,id,query) {
       assert(await p.locator('#postcard').isVisible());
       await ctx.close();
     }
+    const clipboard = await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'});
+    try {
+      const p=await clipboard.newPage();
+      p.on('pageerror',err=>errors.push(err.message));
+      await p.goto(url);
+      await p.waitForSelector('#app[data-ready=true]');
+      const results=await runClipboardCases(p);
+      console.log(`${results.length} controlled Clipboard ordering and ownership cases passed in Chromium.`);
+    } finally {await clipboard.close();}
     assert.deepEqual(errors,[]);
     console.log('Research guides, zero-sensor behavior, workers, downloads, import, sharing and notebook passed in Chromium across all five layouts.');
   }finally{await browser.close();}
