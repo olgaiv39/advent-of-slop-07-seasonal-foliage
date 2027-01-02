@@ -15,6 +15,13 @@ DATA_DIGESTS = {
     'model/coefficients.json': '9d497b00fd96a32a96668147b2900b07d21069d78fa2638c87dbb3405c23d2b0',
 }
 
+DATASETS = {
+    'jonkershoek-2021-2025-a43d211f': ('data', '2021-01-01', '2025-12-31', DATA_DIGESTS),
+    'jonkershoek-2021-2026-eab55525': ('data-2026', '2021-01-01', '2026-11-30', {
+        **DATA_DIGESTS, 'provenance.json': 'eab555254f0eee62110354e3889d6bce2ac67a377553a0c19fe5dee25cc12104',
+    }),
+}
+
 def require(condition, reason):
     if not condition:
         raise ValueError(reason)
@@ -114,6 +121,12 @@ def verify(data, dataset_root=None):
     for key in ("modelVersion", "datasetVersion", "seed"):
         require(type(provenance[key]) is type(conf[key]) and provenance[key] == conf[key],
                 "Provenance mismatch: " + key)
+    dataset = DATASETS.get(conf['datasetVersion'])
+    require(dataset is not None, 'Unknown dataset version')
+    folder, start, end, pins = dataset
+    require(isinstance(conf['date'], str) and start <= conf['date'] <= end, 'Date outside the registered dataset')
+    if 'start' in provenance or 'end' in provenance or folder == 'data-2026':
+        require(provenance['start'] == start and provenance['end'] == end, 'Export date range differs from the dataset')
     checked = []
     if data["schemaVersion"] == 2:
         rev = provenance["applicationRevision"]
@@ -126,8 +139,9 @@ def verify(data, dataset_root=None):
                     "Malformed SHA-256: " + key)
             if digest is not None and key == "manifestSha256":
                 require(conf["datasetVersion"].endswith("-" + digest[:8]), "Dataset version fingerprint mismatch")
+            require(digest is None or digest == pins[name], "Export digest differs from the pinned dataset: " + name)
             if dataset_root:
-                require(digest == sha256(dataset_root / name), "Dataset digest mismatch: " + name)
+                require(digest == pins[name] == sha256(dataset_root / name), "Dataset digest mismatch: " + name)
                 checked.append(name)
         if dataset_root:
             checked.extend(verify_payloads(dataset_root))
@@ -166,10 +180,11 @@ def compare_replay(actual, expected, path):
 
 def replay(data, dataset_root, model_dir, node='node'):
     receipt = verify(data, dataset_root if data['schemaVersion'] == 2 else None)
-    for name, digest in DATA_DIGESTS.items():
+    pins = DATASETS[data['configuration']['datasetVersion']][3]
+    for name, digest in pins.items():
         require(sha256(dataset_root / name) == digest, 'Replay data differs from the pinned release: ' + name)
     if data['schemaVersion'] == 1:
-        receipt['checkedInputFiles'] = list(DATA_DIGESTS) + verify_payloads(dataset_root)
+        receipt['checkedInputFiles'] = list(pins) + verify_payloads(dataset_root)
     runner = Path(__file__).with_name('replay_research_export.mjs')
     process = subprocess.run([node, str(runner), str(dataset_root), str(model_dir)],
                              input=json.dumps(data['configuration']), text=True, capture_output=True, timeout=30)
@@ -190,10 +205,11 @@ def main():
     parser.add_argument('--replay-model', type=Path, help='Local directory containing the built model modules')
     parser.add_argument('--node', default='node', help='Node executable used for model replay')
     args = parser.parse_args()
-    if args.replay_model and not args.data:
-        parser.error('--replay-model requires --data')
     try:
         data = json.loads(args.export.read_text())
+        if args.replay_model and args.data is None:
+            folder = DATASETS[data['configuration']['datasetVersion']][0]
+            args.data = Path(__file__).resolve().parents[1] / 'public' / folder
         receipt = (replay(data, args.data, args.replay_model, args.node) if args.replay_model
                    else verify(data, args.data))
     except (ValueError, KeyError, TypeError, IndexError, OSError, OverflowError, subprocess.TimeoutExpired) as error:

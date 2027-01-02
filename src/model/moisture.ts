@@ -1,3 +1,4 @@
+import {datasetForDateRange} from './datasets.js';
 import { clamp, DAY_MS, dayTime } from './data.js';
 import type { Coefficients, DailyRow, EnvironmentalAssets, MoistureCoefficients, OpticalRow, ScenarioId } from './data.js';
 import { aggregateTerrain,geometry } from './grid.js';
@@ -192,6 +193,7 @@ export function createSimulation(input:EnvironmentalAssets, settings:Coefficient
   }
 
   return {
+    dataset:datasetForDateRange(assets.provenance.study.start,assets.provenance.study.end),
     dates:rows.map(r=>r[0]),get grid(){return structuredClone(g.grid);},at,
     setScenario(scenario:ScenarioId){if(scenario!=='historical'&&!Object.hasOwn(c.scenarios,scenario))throw new RangeError('Unknown scenario');selected=scenario;},
     reset(){selected='historical';experiment=undefined;experimentId='historical';},
