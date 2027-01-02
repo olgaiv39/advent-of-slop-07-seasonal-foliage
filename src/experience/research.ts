@@ -1,3 +1,6 @@
+import {datasetUrl,extendedDataset,knownDataset,loadVerifiedDataset} from '../model/datasets.js';
+import {createSimulation} from '../model/moisture.js';
+import {notebookConflict,notebookStorage} from './notebook-storage.js';
 import './research.css';
 import type { Coefficients, EnvironmentalAssets, ScenarioId } from '../model/data.js';
 import type { Simulation } from '../model/moisture.js';
@@ -5,8 +8,8 @@ import type { Method, SensorBudget } from '../model/sensors.js';
 import { budgets, clearFailure, configuration, coordinate, experimentFragment, fromFragment, layers, plans, regions,
   runExperiment, validateConfiguration } from '../model/research.js';
 import type { Comparison, Configuration, Failure, Layer, Plan, Region, Selection } from '../model/research.js';
-import { budgetChart, evidence, experimentCsv, html, mapSvg, metric, metricsTable, notebookKey, notebookText,
-  planNames, readNotebook, reportHtml } from '../model/research-export.js';
+import { budgetChart, evidence, experimentCsv, html, mapSvg, metric, metricsTable, notebookKey,
+  planNames, reportHtml } from '../model/research-export.js';
 import type { Entry, ExportIdentity } from '../model/research-export.js';
 import { guidedSelection, guides } from '../model/research-analysis.js';
 import type { BudgetStudy, CalibrationStudy, GuideId, SensitivityStudy, Studies, StudyKind } from '../model/research-analysis.js';
@@ -82,7 +85,7 @@ function sensitivityChart(s:SensitivityStudy) {
     <p class="note">Joint Monte Carlo (12 draws) · area-mean moisture ${range(s.jointMoisture)} · RMSE ${range(s.jointRmse)} · ${s.zeroActive} runs with no estimate. These are illustrative model perturbations, not causal effects or process validation.</p>`;
 }
 
-function markup() {
+function markup(start:string,end:string) {
   const guideButtons=guides.map((g,i)=>`<button type="button" class="research-guide" data-guide="${g.id}"><small>0${i+1} / ${g.label}</small><strong>${g.name}</strong></button>`).join('');
   return `<section class="research" aria-labelledby="research-title">
     <header class="research-heading"><div><p class="eyebrow">Jonkershoek · synthetic sensor study</p><h3 id="research-title" tabindex="-1">Explore experiments</h3></div>${action('research-back','Back to placement')}</header>
@@ -93,11 +96,12 @@ function markup() {
       <input id="research-file" type="file" accept=".json,application/json" hidden>
     </div></div>
     <p id="research-status" class="note" role="status" aria-live="polite"></p>
+    <p id="research-storage-status" class="note" role="status" aria-live="polite" hidden></p>
     <input id="research-share-address" type="text" aria-label="Experiment link" readonly hidden>
     <details id="research-config"><summary>Experiment configuration</summary>
       <form id="research-config-form" class="research-details">
         <div class="research-fields">
-          <label class="picker">Simulation date<input id="r-date" type="date" min="2021-01-01" max="2025-12-31" required></label>
+          <label class="picker">Simulation date<input id="r-date" type="date" min="${start}" max="${end}" required></label>
           <label class="picker">Scenario<select id="r-scenario">${choices(scenarioNames)}</select></label>
           <label class="picker">Environmental layer<select id="r-layer">${choices(Object.fromEntries(layers.map(l=>[l,layerInfo[l].name])))}</select></label>
           <label class="picker">Budget<select id="r-budget">${options(budgets)}</select></label>
@@ -142,6 +146,11 @@ function markup() {
       ${kind==='budget'?'<label class="picker research-target">Target mean RMSE<input id="research-target" type="number" min="0.001" max="1" step=".001" value=".075"></label><p class="note" id="research-target-result"></p>':''}
       <div id="research-result-${kind}"></div></section>`).join('')}
     <section id="research-panel-notebook" role="tabpanel" aria-labelledby="research-tab-notebook" hidden>
+      <details id="research-storage-recovery"><summary>Notebook recovery</summary>
+        <p class="note">Review the current browser history or export the raw stored copy together with your unsaved draft.</p>
+        <div class="research-actions">${action('research-retry-storage','Retry and review storage')}${action('research-recover-storage','Export notebook recovery')}${action('research-discard-pending','Dismiss unsaved notebook change')}</div>
+        <p id="research-recovery-review" class="note" hidden></p><button class="chip" type="button" id="research-replace-damaged" hidden>Replace reviewed damaged history</button>
+      </details>
       <p class="note">Experiments stay on this device. A shared, imported or duplicated draft is saved only when you choose Save experiment.</p>
       <label class="picker">Experiment name<input id="research-name" type="text" maxlength="80"></label>
       <div class="research-actions">${action('research-save','Save experiment')}${action('research-clear','Clear local history')}</div>
@@ -159,7 +168,8 @@ function markup() {
 
 export function mountResearch(root:HTMLElement,sim:Simulation,assets:EnvironmentalAssets,coefficients:Coefficients,
   legacy:()=>Selection,exit:()=>void) {
-  root.innerHTML=markup();
+  const snapshot=sim.dataset??extendedDataset;
+  root.innerHTML=markup(snapshot.start,snapshot.end);
   const el=<T extends HTMLElement=HTMLElement>(id:string)=>root.querySelector<T>('#'+id)!;
   const field=(id:string)=>el<HTMLInputElement>(id);
   const number=(id:string)=>field(id).valueAsNumber;
@@ -171,22 +181,47 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   let active:Configuration, initial:Configuration, original:Configuration;
   let result:Comparison, studies:Studies={};
   let title='Jonkershoek sensor experiment',id:string|null=null,guide:GuideId|null=null;
-  let tab:Tab='reliability',spread=false,initialized=false,online=true,historyWarning=false;
+  let tab:Tab='reliability',spread=false,initialized=false;
   let worker:Worker|null=null, running:StudyKind|null=null, queued=0, compareSnapshot:string|null=null;
   const cache=new Map<string,BudgetStudy|CalibrationStudy|SensitivityStudy>();
+  const storage=notebookStorage(sim);
   let notebook:Entry[]=[];
+  let reviewed:ReturnType<typeof storage.read>|undefined;
+  let pendingDraft:Entry|undefined;
   let importGeneration=0, pendingImport=false;
   const shareAddress=field('research-share-address');
   let shareRequest:{url:string;focus:Element|null}|null=null;
+  let shareFeedback=false;
   function retireShare() {
     shareRequest=null;
     shareAddress.hidden=true;
+    if(shareFeedback)status('');
   }
-  try {
-    const stored=readNotebook(localStorage.getItem(notebookKey),sim);
-    notebook=stored.entries;historyWarning=stored.warning;
-  } catch {online=false;}
-  function status(text:string){el('research-status').textContent=text;}
+  function status(text:string){shareFeedback=false;el('research-status').textContent=text;}
+  function shareStatus(text:string){status(text);shareFeedback=true;}
+  function storageStatus(text:string) {
+    const note=el('research-storage-status');
+    note.textContent=text;note.hidden=!text;
+  }
+  function recoverStorage(explicit=false) {
+    try {
+      reviewed=storage.read();notebook=reviewed.entries;
+      if(reviewed.warning)storageStatus('Notebook needs review. Stored data was preserved. Use Notebook recovery.');
+      else storageStatus(pendingDraft?'Stored history reviewed. The unsaved draft is still open.':'');
+      if(explicit) {
+        el('research-recovery-review').textContent=reviewed.warning?'The stored history contains unsupported, damaged or excess records. Export the original bytes before replacing it.':`Reviewed ${notebook.length} stored experiments.`;
+        el('research-recovery-review').hidden=false;
+        el('research-replace-damaged').hidden=true;
+        invalidateComparison();paintNotebook();
+      }
+    } catch {reviewed=undefined;storageStatus('Storage is unavailable. Use Notebook recovery to retry or export the open draft.');}
+  }
+  recoverStorage();
+  window.addEventListener('storage',event=>{
+    if(event.storageArea===localStorage&&(event.key===notebookKey||event.key===null)&&event.newValue!==reviewed?.raw){
+      storageStatus(notebookConflict);invalidateComparison();el('research-replace-damaged').hidden=true;
+    }
+  });
   const titleNow=()=>value('research-name').trim().slice(0,80)||title;
 
   function cancel() {
@@ -460,14 +495,14 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
       shareAddress.value=request.url;shareAddress.hidden=false;
       if(document.activeElement===request.focus){
         shareAddress.focus();shareAddress.select();
-        status('Copy the selected link to share this configuration.');
+        shareStatus('Copy the selected link to share this configuration.');
       } else {
-        status('Copy the link in the Experiment link field.');
+        shareStatus('Copy the link in the Experiment link field.');
       }
       return;
     }
     if(shareRequest!==request)return;
-    retireShare();status('Experiment link copied.');
+    retireShare();shareStatus('Experiment link copied.');
   });
   on('research-config-export',()=>{
     flushFailures();download('jonkershoek-experiment.json',JSON.stringify(active,null,2),'application/json');
@@ -486,6 +521,21 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
       if(generation!==importGeneration)return;
       const raw:unknown=JSON.parse(text);
       const conf=raw&&typeof raw==='object'&&'configuration' in raw?raw.configuration:raw;
+      const target=conf&&typeof conf==='object'&&'datasetVersion' in conf?knownDataset(conf.datasetVersion):undefined;
+      if(!target)throw new Error('Unknown experiment dataset version.');
+      if(raw&&typeof raw==='object'&&'schemaVersion' in raw&&raw.schemaVersion===2) {
+        const provenance='provenance' in raw?raw.provenance:null;
+        if(!provenance||typeof provenance!=='object'||!('manifestSha256' in provenance)||provenance.manifestSha256!==target.manifestSha256||
+          !('coefficientsSha256' in provenance)||provenance.coefficientsSha256!==target.coefficientsSha256)
+          throw new Error('The dataset fingerprint does not match the saved experiment.');
+      }
+      if(target!==snapshot){
+        const data=await loadVerifiedDataset(target,new URL(document.baseURI));
+        if(generation!==importGeneration)return;
+        const parsed=validateConfiguration(conf,createSimulation(data.assets,data.coefficients));
+        if(canLeave())location.assign(datasetUrl(new URL(location.href),target,experimentFragment(parsed)+'&source=import'));
+        return;
+      }
       const parsed=validateConfiguration(conf,sim);
       guide=null;id=null;title='Imported experiment';original=parsed;
       replaceDraft(parsed);status('Configuration imported as an unsaved draft.');
@@ -507,7 +557,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
 
   function paintNotebook() {
     const list=el('research-notebook-list');
-    list.innerHTML=notebook.length?notebook.map(v=>`<li><div><strong>${html(v.title)}</strong><small>${v.configuration.date} · ${v.configuration.sensors.length} sensors</small></div>
+    list.innerHTML=notebook.length?notebook.map(v=>`<li><div><strong>${html(v.title)}</strong><small>${v.configuration.date} · ${v.configuration.sensors.length} sensors · ${knownDataset(v.configuration.datasetVersion)?.label}</small></div>
       <div class="research-actions"><button class="chip" data-note="open" data-id="${v.id}">Open</button>
       <button class="chip" data-note="copy" data-id="${v.id}">Duplicate</button><button class="chip" data-note="delete" data-id="${v.id}">Delete</button></div></li>`).join(''):
       '<li>No saved experiments.</li>';
@@ -519,30 +569,75 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     el<HTMLButtonElement>('research-clear').disabled=!notebook.length;
     el<HTMLButtonElement>('research-export-comparison').disabled=!compareSnapshot;
   }
-  function writeNotebook(message:string) {
-    try {localStorage.setItem(notebookKey,notebookText(notebook));online=true;status(message);}
-    catch {online=false;status('Storage is unavailable. Notebook changes are kept only in this open tab.');}
-    paintNotebook();
+  function canLeave() {
+    return !pendingDraft||window.confirm('Leave the unsaved notebook change in this tab? Use Notebook recovery to export it before changing datasets.');
   }
+  function prepareWrite(addition=false) {
+    if(!reviewed)throw new Error('Storage is unavailable or has not been reviewed. Retry storage before saving.');
+    if(reviewed.warning)throw new Error('Notebook needs review. Stored data was preserved. Use Notebook recovery before saving.');
+    return storage.latest(reviewed,addition);
+  }
+  function commitWrite(base:ReturnType<typeof storage.read>,entries:Entry[],message:string,keepDraft=false) {
+    reviewed=storage.write(base,entries);notebook=reviewed.entries;
+    if(!keepDraft)pendingDraft=undefined;
+    storageStatus(pendingDraft?'An unsaved draft is still open.':'');
+    invalidateComparison();paintNotebook();status(message);
+  }
+  function saveProblem(error:unknown) {
+    storageStatus((error instanceof Error?error.message:'Storage is unavailable.')+
+      (pendingDraft?' The unsaved draft is kept only in this open tab.':''));
+  }
+  on('research-retry-storage',()=>recoverStorage(true));
+  on('research-recover-storage',()=>{
+    const draft=pendingDraft??{title:titleNow(),configuration:active};
+    download('jonkershoek-notebook-recovery.json',JSON.stringify({reviewedRaw:reviewed?.raw??null,draft},null,2),'application/json');
+    if(reviewed?.warning)el('research-replace-damaged').hidden=false;
+  });
+  on('research-discard-pending',()=>{
+    if(!pendingDraft||!window.confirm('Dismiss the pending notebook save? The current experiment remains open.'))return;
+    pendingDraft=undefined;recoverStorage(true);
+  });
+  on('research-replace-damaged',()=>{
+    const base=reviewed;
+    if(!base?.warning||el('research-replace-damaged').hidden||
+      !window.confirm('Replace the reviewed damaged history with an empty notebook? Keep your recovery download.'))return;
+    try {commitWrite(base,[],'Reviewed damaged history replaced.',true);id=null;el('research-replace-damaged').hidden=true;}
+    catch(error){saveProblem(error);}
+  });
   on('research-save',()=>{
-    flushFailures();
+    flushFailures();invalidateImport();
     const edit=notebook.find(n=>n.id===id);
-    if(!edit&&notebook.length>=40){status('Notebook is full. Export or delete a saved entry before adding another.');return;}
-    invalidateImport();
     title=titleNow();
     const entry:Entry={id:edit?.id??globalThis.crypto?.randomUUID?.()??('entry-'+Date.now()),
       title,created:edit?.created??new Date().toISOString(),configuration:structuredClone(active)};
-    id=entry.id;put('research-name',title);
-    notebook=[entry,...notebook.filter(n=>n.id!==id)];
-    invalidateComparison();
-    writeNotebook('Experiment saved to this browser.');
+    pendingDraft=entry;
+    try {
+      if(id&&!edit)throw new Error('The original entry was removed. Duplicate this draft to make a new record.');
+      const base=prepareWrite(!edit);
+      commitWrite(base,[entry,...base.entries.filter(n=>n.id!==entry.id)],'Experiment saved to this browser.');
+      id=entry.id;put('research-name',title);
+    } catch(error){saveProblem(error);}
   });
   el('research-notebook-list').addEventListener('click',e=>{
     const button=(e.target as HTMLElement).closest<HTMLButtonElement>('[data-note]');
     const note=notebook.find(n=>n.id===button?.dataset.id);
     if(!note||!button)return;
     if(button.dataset.note==='delete'){
-      notebook=notebook.filter(n=>n.id!==note.id);if(id===note.id)id=null;invalidateComparison();writeNotebook('Saved experiment deleted.');return;
+      try {
+        const base=prepareWrite();
+        if(!window.confirm('Delete the reviewed saved experiment?'))return;
+        commitWrite(base,base.entries.filter(n=>n.id!==note.id),'Saved experiment deleted.',true);
+        if(id===note.id)id=null;
+      } catch(error){saveProblem(error);}
+      return;
+    }
+    try {prepareWrite();}catch(error){saveProblem(error);return;}
+    if(!canLeave())return;
+    const target=knownDataset(note.configuration.datasetVersion);
+    if(target&&target!==snapshot){
+      const mode=button.dataset.note==='copy'?'duplicate':'saved';
+      location.assign(datasetUrl(new URL(location.href),target,experimentFragment(note.configuration)+`&${mode}=${note.id}`));
+      return;
     }
     id=button.dataset.note==='copy'?null:note.id;
     title=id?note.title:(note.title.slice(0,72)+' (copy)').slice(0,80);
@@ -553,12 +648,19 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
   function invalidateComparison(){compareSnapshot=null;el('research-history-compare').textContent='';el<HTMLButtonElement>('research-export-comparison').disabled=true;}
   for(const key of ['research-first','research-second'])el(key).addEventListener('change',invalidateComparison);
   on('research-clear',()=>{
-    if(!notebook.length||!window.confirm('Delete every locally saved research experiment?'))return;
-    notebook=[];id=null;invalidateComparison();writeNotebook('Local experiment history cleared.');
+    if(!notebook.length)return;
+    try {
+      const base=prepareWrite();
+      if(!window.confirm('Delete every reviewed locally saved research experiment?'))return;
+      commitWrite(base,[],'Local experiment history cleared.',true);id=null;
+    } catch(error){saveProblem(error);}
   });
   on('research-compare',()=>{
     const a=notebook.find(n=>n.id===value('research-first')),b=notebook.find(n=>n.id===value('research-second'));
     if(!a||!b||a.id===b.id){status('Select two distinct saved experiments.');return;}
+    if(a.configuration.datasetVersion!==snapshot.id||b.configuration.datasetVersion!==snapshot.id){
+      invalidateComparison();status('Select two saved experiments from the active environmental record.');return;
+    }
     const one=runExperiment(sim,settings,a.configuration),two=runExperiment(sim,settings,b.configuration);
     const da=a.configuration,db=b.configuration;
     const comparable=da.date===db.date&&da.scenario===db.scenario&&da.seed===db.seed&&
@@ -600,24 +702,27 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
           const extras=new URLSearchParams(parts.join('&'));
           const g=guides.find(item=>item.id===extras.get('guide'));
           const targetTab=extras.get('view');
-          guide=g?.id??null;id=null;title=g?.name??'Shared experiment';original=config;
+          const saved=extras.get('saved'),duplicate=extras.get('duplicate');
+        const entry=notebook.find(note=>note.id===(saved??duplicate)&&experimentFragment(note.configuration)===code);
+        guide=g?.id??null;id=entry&&saved?entry.id:null;
+        title=entry?(duplicate?entry.title.slice(0,72)+' (copy)':entry.title):g?.name??(extras.get('source')==='import'?'Imported experiment':'Shared experiment');
+        original=config;
           replaceDraft(config);
           el<HTMLDetailsElement>('research-failure').open=guide==='silence'&&matchMedia('(min-width: 781px)').matches;
           const next=targetTab&&Object.hasOwn(tabs,targetTab)?targetTab as Tab:'reliability';
           changeTab(next);
-          status('Shared configuration loaded as an unsaved draft.');
+          status(id?'Saved experiment opened.':extras.get('source')==='import'?'Configuration imported as an unsaved draft.':'Shared configuration loaded as an unsaved draft.');
           if(next==='budget'||next==='calibration'||next==='sensitivity')run(next);
         } catch(error){apply(active);status(error instanceof Error?error.message:'Invalid link.');}
       } else if(!result) {
         apply(active);
-        if(historyWarning)status('Some saved research records could not be opened.');
-        else if(!online)status('Local storage is unavailable. You can export your work as JSON.');
       }
       if(!fragment) {
         el('research-title').focus({preventScroll:true});
         el('research-title').scrollIntoView({block:'start',behavior:'instant'});
       }
     },
+    canLeave,
     close(){invalidateImport();retireShare();if(initialized){flushFailures();cancel();refreshRuns();}}
   };
 }

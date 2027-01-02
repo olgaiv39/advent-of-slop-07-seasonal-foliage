@@ -1,5 +1,5 @@
 import './experience/style.css';
-import { createSensorExperiment, createSimulation, loadModelAssets, sensorBudgets } from './model/index.js';
+import { createSensorExperiment, createSimulation, sensorBudgets } from './model/index.js';
 import type { Frame, Method, ScenarioId, SensorBudget, Simulation, Strategy } from './model/index.js';
 import { createAmbience } from './experience/ambience.js';
 import { copy, layerInfo, layerValues, methods, modes, scenarioNames, season, showDate, species, strategies, value } from './experience/copy.js';
@@ -14,15 +14,20 @@ import { benchmarkLegend, drawBenchmark, historyChart } from './experience/chart
 import type { Benchmark, History } from './experience/charts.js';
 import { icon } from './experience/icons.js';
 import type { mountResearch } from './experience/research.js';
+import {datasetUrl, experimentDataset, extendedDataset, knownDataset, loadVerifiedDataset, locationDataset} from './model/datasets.js';
 
 const byId=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const app=byId('app');
-app.innerHTML=layout();
+let dataset=extendedDataset as ReturnType<typeof locationDataset>;
+let invalidDatasetRequest='';
+try {dataset=locationDataset(new URL(location.href));}
+catch(error){invalidDatasetRequest=error instanceof Error?error.message:'Invalid environmental record link.';}
+app.innerHTML=layout(dataset);
 const openingDate='2024-10-18';
 const dayMs=86_400_000;
 const dateNum=(date:string)=>Date.parse(date+'T00:00:00Z');
 const iso=(date:number)=>new Date(date).toISOString().slice(0,10);
-const start=dateNum('2021-01-01'),end=dateNum('2025-12-31');
+const start=dateNum(dataset.start),end=dateNum(dataset.end);
 const limit=(n:number,a:number,b:number)=>Math.max(a,Math.min(b,n));
 const storeKey='jonkershoek-field-notes-v1';
 const seed=17011;
@@ -60,7 +65,7 @@ let research:ReturnType<typeof mountResearch>|undefined, researchRequest=0;
 let mode:Mode='observe',playing=!motion.matches&&!resumed,quiet=false,sound=false;
 let lens:number|null=null,sync=false,sensorViewUncertainty=false;
 let moving=false,moveFrom:number|null=null, strategy:'manual'|Strategy='manual',competing:''|Strategy='';
-let simulation:Simulation, input:Awaited<ReturnType<typeof loadModelAssets>>, frame:Frame;
+let simulation:Simulation, input:Awaited<ReturnType<typeof loadVerifiedDataset>>, frame:Frame;
 let relief:Relief,envMap:View,historicalMap:View,sensorMap:View,otherSensors:View;
 let experiment:Session,experimentFrame='',sensorDirty=true,ready=false;
 let lastReconstruction:ReturnType<Session['reconstruct']>;
@@ -125,10 +130,25 @@ async function openResearch(fragment='') {
 }
 function checkResearchLink() {
   const hash=location.hash;
-  if(hash==='#experiments'||hash.startsWith('#experiment='))void openResearch(hash);
+  if(hash==='#experiments'||hash.startsWith('#experiment=')){
+    try {
+      const target=experimentDataset(hash);
+      if(target&&target!==dataset){location.replace(datasetUrl(new URL(location.href),target,hash));return;}
+      void openResearch(hash);
+    } catch(error){announce(error instanceof Error?error.message:'Invalid experiment link.');}
+  }
 }
 window.addEventListener('hashchange',checkResearchLink);
 button('explore-experiments',()=>void openResearch());
+change('dataset-select',id=>{
+  const target=knownDataset(id);
+  if(target&&target!==dataset){
+    if(research&&!research.canLeave()){select('dataset-select',dataset.id);return;}
+    closeResearch(false);
+    location.assign(datasetUrl(new URL(location.href),target));
+  }
+});
+window.addEventListener('pagehide',()=>closeResearch(false));
 
 function setPlaying(on:boolean) {
   playing=on;carry=0;lastTick=performance.now();renderTimeline();
@@ -165,7 +185,7 @@ function renderTimeline(){
   select('year',year);select('speed',state.speed);
   byId<HTMLInputElement>('date').value=date;
   const range=byId<HTMLInputElement>('scrub');
-  range.max=String((Date.UTC(year+1,0,1)-jan)/dayMs-1);
+  range.max=String((Math.min(Date.UTC(year+1,0,1)-dayMs,end)-jan)/dayMs);
   range.value=String((dateNum(date)-jan)/dayMs);
   range.style.setProperty('--progress',`${Number(range.value)/Number(range.max)*100}%`);
   range.setAttribute('aria-valuetext',showDate(date));
@@ -258,7 +278,7 @@ function paintEnvironment(){
   byId('main-map-label').textContent=heading;
   byId('beneath-date').textContent=`${season(frame.date)} / ${showDate(frame.date)}`;
   select('scenario',state.scenario);select('layer',state.layer);
-  byId('layer-metadata').textContent=layerMetadata[state.layer];
+  byId('layer-metadata').textContent=layerMetadata[state.layer]+(state.layer==='rain'?` CHIRPS polygon comparison for this date: ${frame.environment.chirpsPolygonPrecipitationMm===null?'unavailable in this release':frame.environment.chirpsPolygonPrecipitationMm.toFixed(2)+' mm'}.`:'' );
   byId('scenario-note').hidden=state.scenario==='historical';
   paintLegend('environment-legend',l.palette,l.min,l.max,l.unit,l.name);
   const original=sync?sameDateHistory():null;
@@ -375,7 +395,7 @@ async function paintBenchmark(){
     finally{loadingBenchmark=false;}
   }
   drawBenchmark(budgetPlot,benchmark,state.method,state.budget);
-  note.textContent=`Aggregate precomputed trials · ${benchmark.dates.length} dates × ${benchmark.seeds.length} seeds · ${methods[state.method]}. The current trial is reported separately.`;
+  note.textContent=`Frozen 2021–2025 benchmark · ${benchmark.dates.length} dates × ${benchmark.seeds.length} seeds · ${methods[state.method]}. The current trial is reported separately.`;
   const selected=benchmark.rows.filter(row=>row.budget===state.budget&&row.method===state.method);
   byId('benchmark-at-budget').textContent=`At ${state.budget} sensors · ${benchmarkLegend.map(s=>`${s.name} ${value(selected.find(r=>r.strategy===s.id)?.rmse??null,3)}`).join(' · ')}`;
 }
@@ -640,7 +660,8 @@ render();
 async function startExperience() {
   try {
     announce(copy.loading);
-    input=await loadModelAssets(new URL('./data/',document.baseURI));
+    if(invalidDatasetRequest)throw new Error(invalidDatasetRequest);
+    input=await loadVerifiedDataset(dataset,new URL(document.baseURI));
     simulation=createSimulation(input.assets,input.coefficients);
     relief=makeRelief(input.assets.terrain);
     ready=true;app.dataset.ready='true';
@@ -650,7 +671,7 @@ async function startExperience() {
   } catch(error) {
     console.error(error);
     const problem=document.createElement('p');
-    problem.className='failure';problem.textContent=copy.loadError;
+    problem.className='failure';problem.textContent=invalidDatasetRequest||copy.loadError;
     app.prepend(problem);announce(copy.loadError);setPlaying(false);
   }
 }

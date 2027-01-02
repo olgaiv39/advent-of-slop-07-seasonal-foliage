@@ -32,3 +32,11 @@ Built with OpenAI Codex (GPT-6) on the official Advent template. Validation uses
 ## Docker
 
 Run `docker compose up --build` to serve the production build locally. See the [Docker guide](docs/docker.md) for the port, development and validation commands.
+
+### Environmental releases
+
+The default record runs from 1 January 2021 through 30 November 2026. **Settings → Environmental record** also opens the original 2021–2025 snapshot. A shared experiment link selects its saved dataset automatically. The application loads and verifies one record at startup. Both records retain their original file and coefficient fingerprints.
+
+The extension contributes 334 complete ERA5/ERA5-Land days, 22 retained Sentinel-2 acquisitions and 273 CHIRPS daily polygon observations. The October and November CHIRPS comparison is unavailable. The 61 missing dates are stored as null, independent of the ERA5 driving series. The last November optical composite becomes usable from 1 December, outside this record’s current daily coverage. The legacy optical gaps remain, and the extended retrospective reference changes anomalies in 52 historical months. These anomalies are unsuitable as prospective model features. The 51 historical Globe-LFMC observations end in 2018. They do not validate the synthetic moisture or sensor results for either record.
+
+Notebook recovery can review the latest browser storage, export raw reviewed records and a pending draft, and explicitly replace damaged history after export. Fresh additions reconcile when all previously reviewed records still exist unchanged. A competing edit or deletion requires another review. The final read reduces stale writes on a shared browser origin. Browser local storage has no atomic compare-and-swap operation, so a separate tab could still write between the final check and replacement. The exported JSON and share links retain their dataset. Verify or replay downloads with `pipeline/verify_research_export.py`, using the corresponding local build and environmental assets. See [the data refresh procedure](docs/data-refresh.md).

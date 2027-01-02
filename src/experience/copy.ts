@@ -10,7 +10,6 @@ export const copy = {
   beneath:'What can’t you see?',
   sensorQuestion:'If you could only measure five places, where would you put your sensors?',
   terrain:'Jonkershoek study window',
-  period:'2021–2025',
   inside:'Inside the Model',
   restart:'Restart at the opening date',
   loading:'Preparing the landscape…',

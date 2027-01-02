@@ -3,6 +3,8 @@ import { copy, layerInfo, location, methods, modes, scenarioNames, sources, spec
 import { sensorBudgets } from '../model/index.js';
 import { icon } from './icons.js';
 import { benchmarkLegend, chartLegend } from './charts.js';
+import {datasets,extendedDataset} from '../model/datasets.js';
+import type {Dataset} from '../model/datasets.js';
 
 const options=(entries:Record<string,string>)=>Object.entries(entries).map(([id,name])=>`<option value="${id}">${name}</option>`).join('');
 const nav=(Object.entries(modes)).map(([mode,label])=>`<button data-mode="${mode}" aria-pressed="${mode==='observe'}">${label}</button>`).join('');
@@ -17,13 +19,16 @@ const layerNames=options(Object.fromEntries(Object.entries(layerInfo).map(([id,l
 const budgets=sensorBudgets.map(n=>`<option value="${n}" ${n===5?'selected':''}>${n} sensors</option>`).join('');
 const lens=species.map((s,i)=>`<button type="button" class="chip" data-species="${i}" aria-pressed="${i===0}">${s.name}</button>`).join('');
 
-export function layout() {
+
+export function layout(dataset:Dataset) {
+  const firstYear=Number(dataset.start.slice(0,4)),lastYear=Number(dataset.end.slice(0,4));
+  const years=Array.from({length:lastYear-firstYear+1},(_,i)=>firstYear+i);
   return `
     <a class="skip" href="#experience">Skip to the experience</a>
     <header class="masthead">
       <button class="wordmark" data-mode="observe" aria-label="Jonkershoek, Observe">
         <span class="leaf-mark" aria-hidden="true">❧</span>
-        <span>Jonkershoek<small>WESTERN CAPE · ${copy.period}</small></span>
+        <span>Jonkershoek<small>WESTERN CAPE · ${dataset.label}</small></span>
       </button>
       <nav class="tabs" aria-label="Experience modes">${nav}</nav>
       <button id="inside" class="inside">${copy.inside} ${icon('northeast')}</button>
@@ -147,13 +152,14 @@ export function layout() {
           <button class="round" id="previous-season" aria-label="Previous season" title="Previous season">${icon('previous')}</button>
           <button class="round" id="next-season" aria-label="Next season" title="Next season">${icon('next')}</button>
           <label class="compact" for="speed">Speed<select id="speed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="15">15×</option></select></label>
-          <label class="compact" for="year">Year<select id="year">${[2021,2022,2023,2024,2025].map(y=>`<option>${y}</option>`).join('')}</select></label>
-          <label class="compact calendar" for="date">Date<input type="date" id="date" min="2021-01-01" max="2025-12-31"/></label>
+          <label class="compact" for="year">Year<select id="year">${years.map(y=>`<option>${y}</option>`).join('')}</select></label>
+          <label class="compact calendar" for="date">Date<input type="date" id="date" min="${dataset.start}" max="${dataset.end}"/></label>
         </div>
         <div class="utility">
           <button id="postcard" class="subtle">${icon('download')} ${copy.postcard}</button>
           <details id="settings"><summary>Settings</summary>
             <div class="setting-panel">
+              <label class="picker" for="dataset-select">Environmental record<select id="dataset-select">${datasets.map(item=>`<option value="${item.id}"${item===dataset?' selected':''}>${item.label}</option>`).join('')}</select></label>
               <button type="button" class="chip" id="sound" aria-pressed="false">${copy.sound} off</button>
               <label class="picker">Volume<input type="range" id="volume" min="0" max="100" step="5" value="30"></label>
               <label class="check"><input type="checkbox" id="low-effects"> ${copy.reduced}</label>
@@ -176,11 +182,11 @@ export function layout() {
     <dialog id="model-dialog">
       <div class="modal-heading"><div><p class="eyebrow">Methods &amp; sources</p><h2>${copy.inside}</h2></div><button id="close-model" class="round" aria-label="Close Inside the Model" title="Close">${icon('close')}</button></div>
       <p>${location}. This 23.1 × 22.2 km study window covers mountain fynbos and the valleys around it. The landscape is an original illustration of the region.</p>
-      <details open><summary>Weather, terrain and vegetation</summary><p>Daily 2021–2025 replay uses ERA5 precipitation and wind, ERA5-Land temperature, humidity and shallow soil water, with CHIRPS available for rainfall comparison. They describe coarse regional conditions. Terrain and land cover shape variation within the simulation grid.</p><p>There are 102 accepted satellite scenes and observations in 57 of the 60 months. A monthly optical composite becomes usable the following month. Cloud gaps stay visible. NDVI describes greenness; NDMI is a reflectance index sensitive to moisture. These are separate from field water content.</p></details>
+      <details open><summary>Weather, terrain and vegetation</summary><p>Daily ${dataset.label} replay uses ERA5 precipitation and wind, ERA5-Land temperature, humidity and shallow soil water, with CHIRPS available for rainfall comparison. They describe coarse regional conditions. Terrain and land cover shape variation within the simulation grid.</p><p>There are ${dataset.scenes} accepted satellite scenes and observations in ${dataset.opticalMonths} of ${dataset.months} calendar months. A monthly optical composite becomes usable the following month. Cloud gaps stay visible. NDVI describes greenness; NDMI is a reflectance index sensitive to moisture. These are separate from field water content.</p><p>CHIRPS comparison through ${dataset.rainThrough}, independent of the ERA5 driving series.${dataset===extendedDataset?' October and November comparison values are unavailable in this release. The extended retrospective seasonal reference changes 52 historical anomaly months. The original series remains in the 2021–2025 record. These retrospective anomalies are not causal predictors.':''}</p></details>
       <details><summary>The simulated moisture state</summary><p>Rainfall replenishes a bounded daily state. Vapour pressure deficit and gradual drying reduce it. Shallow soil water, vegetation response times, slope, elevation and north-facing solar exposure influence the response. Clearer NDMI gives a stronger constraint. Uncertainty rises when observations are sparse.</p><p>The state is dimensionless. Plant growth, flowering, weather visuals and the ambient soundscape are illustrative. No field measurements overlap the replay. The model provides no operational wildfire forecast.</p></details>
       <details><summary>Historical observations and exploratory regression</summary><p>At one Jonkershoek site, 51 published gravimetric sample means cover 14 dates from 2016 to 2018. Earlier weather matched all dates, including four source-flagged means. Only two Landsat dates and no Sentinel-2 dates met the optical threshold.</p><p>In six chronological test dates for one proteoid group, MAE / RMSE in measured LFMC percentage points was 5.190 / 5.532 for the training mean, 4.325 / 4.810 for the seasonal mean and 3.497 / 3.965 for weather-only ridge. These exploratory fits describe one site and are excluded from the landscape model.</p></details>
       <details><summary>Synthetic sensors and uncertainty</summary><p>Sensors sample a deterministic, spatially correlated reference with noise. Placement uses geometry or the public prior. IDW and GP interpolate deviations from that prior. Errors use unsampled cells, or the common holdout when comparing plans.</p><p>${copy.sensorLimit} Results vary by seed, date, placement and budget.</p></details>
-      <details><summary>Original datasets and botanical sources</summary><ul>${sources.map(([s,u])=>`<li><a href="${u}" target="_blank" rel="noopener">${s} ↗</a></li>`).join('')}${species.map(s=>`<li><a href="${s.source}" target="_blank" rel="noopener">${s.scientific} · SANBI ↗</a></li>`).join('')}</ul><p><a href="./data/provenance.json">Data manifest</a> · <a href="./data/model/benchmark.json">Sensor benchmark</a> · <a href="https://github.com/olgaiv39/advent-of-slop-07-seasonal-foliage#readme">Reproduction and licences</a></p></details>
+      <details><summary>Original datasets and botanical sources</summary><ul>${sources.map(([s,u])=>`<li><a href="${u}" target="_blank" rel="noopener">${s} ↗</a></li>`).join('')}${species.map(s=>`<li><a href="${s.source}" target="_blank" rel="noopener">${s.scientific} · SANBI ↗</a></li>`).join('')}</ul><p><a href="./${dataset.path}/provenance.json">Data manifest</a> · <a href="./data/model/benchmark.json">Sensor benchmark</a> · <a href="https://github.com/olgaiv39/advent-of-slop-07-seasonal-foliage#readme">Reproduction and licences</a></p></details>
     </dialog>
     ${geographyMarkup}
     <dialog id="chart-dialog" aria-label="Expanded cell history">
