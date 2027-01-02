@@ -7,6 +7,7 @@ import math
 import re
 import subprocess
 from pathlib import Path
+from datetime import date
 from statistics import mean
 
 DATA_PAYLOADS = ('chirps.json', 'daily.json', 'field.json', 'terrain.json', 'vegetation.json')
@@ -124,7 +125,9 @@ def verify(data, dataset_root=None):
     dataset = DATASETS.get(conf['datasetVersion'])
     require(dataset is not None, 'Unknown dataset version')
     folder, start, end, pins = dataset
-    require(isinstance(conf['date'], str) and start <= conf['date'] <= end, 'Date outside the registered dataset')
+    day = conf.get('date')
+    require(isinstance(day, str) and start <= day <= end and date.fromisoformat(day).isoformat() == day,
+            'Date outside the registered dataset')
     if 'start' in provenance or 'end' in provenance or folder == 'data-2026':
         require(provenance['start'] == start and provenance['end'] == end, 'Export date range differs from the dataset')
     checked = []

@@ -13,7 +13,7 @@ from pipeline.verify_research_export import replay, verify
 def example():
     conf = {"schemaVersion": 1, "modelVersion": "jonkershoek-sensor-research-1",
             "datasetVersion": "jonkershoek-2021-2025-a43d211f", "seed": 17011, "method": "idw",
-            "withheld": [1], "sensors": [{"cell": 0}],
+            "date": "2025-01-19", "withheld": [1], "sensors": [{"cell": 0}],
             "failure": {"offline": [], "dropout": 0, "clusterCell": 65, "radiusKm": 0, "clusterLoss": 0,
                         "region": "none", "delayDays": 0, "stalePolicy": "use", "noiseStd": 0, "bias": 0}}
     sha = "91b27491993f5801298bbd4265e27ba7ee001cc5"
@@ -41,6 +41,19 @@ class EvidenceVerification(unittest.TestCase):
                                                    "terrain.json", "vegetation.json"])
         self.assertAlmostEqual(value["baseline"]["rmse"], 0.2)
         self.assertAlmostEqual(value["degraded"]["rmse"], 0.3)
+
+    def test_extended_payload_cannot_replay_with_a_legacy_snapshot(self):
+        value = example()
+        for section in ('provenance', 'configuration', 'baselineConfiguration'):
+            value[section]['datasetVersion'] = 'jonkershoek-2021-2026-eab55525'
+        value['provenance'].update(manifestSha256='eab555254f0eee62110354e3889d6bce2ac67a377553a0c19fe5dee25cc12104',
+                                   start='2021-01-01', end='2026-11-30')
+        self.assertEqual(len(verify(value, Path('public/data-2026'))['checkedInputFiles']), 7)
+        with self.assertRaisesRegex(ValueError, 'Dataset digest mismatch'):
+            verify(value, Path('public/data'))
+        value['configuration']['date'] = value['baselineConfiguration']['date'] = '2026-12-01'
+        with self.assertRaisesRegex(ValueError, 'Date outside'):
+            verify(value)
 
     def test_rejects_modified_payload_with_unchanged_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
