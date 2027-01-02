@@ -165,11 +165,12 @@ class EvidenceReplay(unittest.TestCase):
     def test_rejects_consistent_wrong_seed_model_and_dataset(self):
         for key, value, message in [('seed', 42, 'Replay numeric mismatch'),
                                     ('modelVersion', 'unknown', 'Model replay rejected'),
-                                    ('datasetVersion', 'unknown-a43d211f', 'Model replay rejected')]:
+                                    ('datasetVersion', 'unknown-a43d211f', 'Unknown dataset version')]:
             with self.subTest(key=key):
                 changed = copy.deepcopy(self.examples['gp'])
                 for section in ('provenance', 'configuration', 'baselineConfiguration'):
                     changed[section][key] = value
-                verify(changed, self.data)
+                if key != 'datasetVersion':
+                    verify(changed, self.data)
                 with self.assertRaisesRegex(ValueError, message):
                     replay(changed, self.data, self.model)

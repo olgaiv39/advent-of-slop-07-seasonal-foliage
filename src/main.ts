@@ -182,6 +182,7 @@ function renderTimeline(){
   });
   const el=byId<HTMLTimeElement>('active-date');
   el.dateTime=date;el.textContent=showDate(date);
+  byId('active-comparison').hidden=date<=dataset.rainThrough;
   select('year',year);select('speed',state.speed);
   byId<HTMLInputElement>('date').value=date;
   const range=byId<HTMLInputElement>('scrub');

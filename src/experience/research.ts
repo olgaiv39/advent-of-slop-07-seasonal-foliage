@@ -522,7 +522,7 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
       const raw:unknown=JSON.parse(text);
       const conf=raw&&typeof raw==='object'&&'configuration' in raw?raw.configuration:raw;
       const target=conf&&typeof conf==='object'&&'datasetVersion' in conf?knownDataset(conf.datasetVersion):undefined;
-      if(!target)throw new Error('Unknown experiment dataset version.');
+      if(!target)throw new Error('This experiment uses an unsupported schema or dataset version.');
       if(raw&&typeof raw==='object'&&'schemaVersion' in raw&&raw.schemaVersion===2) {
         const provenance='provenance' in raw?raw.provenance:null;
         if(!provenance||typeof provenance!=='object'||!('manifestSha256' in provenance)||provenance.manifestSha256!==target.manifestSha256||
@@ -546,13 +546,13 @@ export function mountResearch(root:HTMLElement,sim:Simulation,assets:Environment
     }
   });
   on('research-csv',()=>{
-    flushFailures();download('jonkershoek-results.csv',experimentCsv(titleNow(),active,result,sim.grid),'text/csv;charset=utf-8');
+    flushFailures();download('jonkershoek-results.csv',experimentCsv(titleNow(),active,result,sim.grid,__FOREST_EXPORT_IDENTITY__.applicationRevision),'text/csv;charset=utf-8');
   });
   on('research-json',()=>{
     flushFailures();download('jonkershoek-results.json',JSON.stringify(evidence(titleNow(),active,result,studies,__FOREST_EXPORT_IDENTITY__),null,2),'application/json');
   });
   on('research-report',()=>{
-    flushFailures();download('jonkershoek-report.html',reportHtml(titleNow(),active,result,sim.grid,studies,baseUrl()),'text/html;charset=utf-8');
+    flushFailures();download('jonkershoek-report.html',reportHtml(titleNow(),active,result,sim.grid,studies,baseUrl(),__FOREST_EXPORT_IDENTITY__.applicationRevision),'text/html;charset=utf-8');
   });
 
   function paintNotebook() {

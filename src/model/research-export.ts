@@ -60,7 +60,7 @@ function csvCell(value:unknown) {
   return '"'+safe.replaceAll('"','""')+'"';
 }
 
-export function experimentCsv(title:string,d:Configuration,data:Comparison,grid:Grid) {
+export function experimentCsv(title:string,d:Configuration,data:Comparison,grid:Grid,revision:string|null=null) {
   const rows:unknown[][]=[['experiment','arm','record','simulation_date','scenario','seed','cell_id','longitude_deg','latitude_deg',
     'status','observation_date','age_days','observation_proxy','reconstruction_proxy','residual_proxy','posterior_std_proxy',
     'metric','metric_value']];
@@ -81,7 +81,7 @@ export function experimentCsv(title:string,d:Configuration,data:Comparison,grid:
   rows.push([title,'degraded','metric',d.date,d.scenario,d.seed,null,null,null,null,null,null,null,null,null,null,
     'relativeRmseDegradation',data.relativeDegradation]);
   const snapshot=knownDataset(d.datasetVersion)??legacyDataset;
-  return rows.map((r,i)=>[...r,...(i===0?['dataset_version','dataset_start','dataset_end']:[snapshot.id,snapshot.start,snapshot.end])].map(csvCell).join(',')).join('\r\n')+'\r\n';
+  return rows.map((r,i)=>[...r,...(i===0?['dataset_version','dataset_start','dataset_end','manifest_sha256','application_revision']:[snapshot.id,snapshot.start,snapshot.end,snapshot.manifestSha256,revision])].map(csvCell).join(',')).join('\r\n')+'\r\n';
 }
 
 export const palette = ['#e9eadb','#cfdec5','#a8c8b7','#80ada9','#528aa0','#346682','#24455e','#152f49'];
@@ -119,13 +119,13 @@ export function budgetChart(study:NonNullable<Studies['budget']>) {
     <figcaption class="research-legend">${lines.map((p,i)=>`<span><i style="background:${colors[i]}"></i>${planNames[p]}</span>`).join('')}</figcaption></figure>`;
 }
 
-export function reportHtml(title:string,d:Configuration,data:Comparison,grid:Grid,studies:Studies,baseUrl:string) {
+export function reportHtml(title:string,d:Configuration,data:Comparison,grid:Grid,studies:Studies,baseUrl:string,revision:string|null=null) {
   const reproduction=baseUrl+experimentFragment(d);
   const snapshot=knownDataset(d.datasetVersion)??legacyDataset;
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${html(title)}</title>
 <style>body{width:min(900px,calc(100% - 32px));margin:28px auto;font:15px/1.5 system-ui;color:#222}h1,h2{font-family:Georgia,serif}h1{font-size:35px}.maps{display:flex;flex-wrap:wrap;gap:16px}figure{margin:0}.research-map{width:205px}.research-chart{max-width:560px}svg{display:block;width:100%;font:11px system-ui}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:5px 8px;border-bottom:1px solid #ccc}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}a{word-break:break-word}@media print{body{margin:0;width:100%;font-size:11pt}svg{print-color-adjust:exact}figure,table{break-inside:avoid}.print{display:none}} </style>
 <button class="print" onclick="print()">Print / save as PDF</button><h1>${html(title)}</h1><p>Jonkershoek, Western Cape, South Africa · ${html(d.date)} · ${html(d.scenario)} · seed ${d.seed}</p>
-<p>Environmental record ${html(snapshot.label)} · ${snapshot.start} to ${snapshot.end} · ${html(snapshot.id)}</p>
+<p>Environmental record ${html(snapshot.label)} · ${snapshot.start} to ${snapshot.end} · ${html(snapshot.id)}</p><p>Dataset manifest SHA-256 <code>${html(snapshot.manifestSha256)}</code>${revision?` · Build ${html(revision)}`:''}</p>
 <h2>Sensor map and paired reconstruction</h2><div class="maps">${mapSvg(grid,'Baseline',data.baseline)}${mapSvg(grid,'Degraded',data.degraded)}</div><p>Filled dots show available readings. Crosses mark unavailable sensors. Both maps use the same dimensionless 0–1 scale.</p>
 <h2>Comparative metrics</h2>${metricsTable(data.baseline,data.degraded)}<p>${d.withheld.length} fixed evaluation cells. Signed residual is prediction minus synthetic reference. ${data.relativeDegradation===null?'A relative RMSE change is unavailable.':`RMSE changed by ${(data.relativeDegradation*100).toFixed(1)}% against baseline.`}</p>
 ${studies.budget?`<h2>Sensor budgets</h2>${budgetChart(studies.budget)}`:''}

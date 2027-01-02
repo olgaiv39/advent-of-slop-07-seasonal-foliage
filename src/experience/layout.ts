@@ -146,7 +146,7 @@ export function layout(dataset:Dataset) {
     </div>
     <footer id="timeline" class="time-deck" aria-label="Historical timeline">
       <div class="time-top">
-        <div class="date-block"><strong id="active-season">Spring</strong><time id="active-date" datetime="2024-10-18">18 October 2024</time><small id="active-weather"></small></div>
+        <div class="date-block"><strong id="active-season">Spring</strong><time id="active-date" datetime="2024-10-18">18 October 2024</time><small id="active-weather"></small><small id="active-comparison" hidden>CHIRPS comparison unavailable</small></div>
         <div class="time-controls">
           <button class="round primary" id="play" aria-label="Pause timeline" title="Pause timeline">${icon('pause')}</button>
           <button class="round" id="previous-season" aria-label="Previous season" title="Previous season">${icon('previous')}</button>
