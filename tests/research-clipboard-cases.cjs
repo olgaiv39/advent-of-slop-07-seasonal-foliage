@@ -69,6 +69,7 @@ async function reset(page){
     await click(page,'explore-experiments');
     await page.locator('#research-title').waitFor();
   }
+  if(await page.locator('#research-config').getAttribute('open')===null)await page.locator('#research-config summary').click();
   await click(page,'research-reset');
   await click(page,'research-tab-reliability');
 }
@@ -172,10 +173,8 @@ async function runClipboardCases(page,{observe=false,only}={}){
     const changed=await inspect(page);
     await finish(page,a.i,false);
     assert.deepEqual(await inspect(page),changed);
-    if(await page.locator('#research-config-form button[type=submit]').count()){
-      await page.locator('#research-config-form button[type=submit]').click();
-      assert.match((await inspect(page)).status,/Configuration applied/);
-    }
+    await page.locator('#research-config-form button[type=submit]').click();
+    assert.match((await inspect(page)).status,/Configuration applied/);
     return {changed};
   });
   const actions={
